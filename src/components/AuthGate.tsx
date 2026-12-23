@@ -4,19 +4,73 @@ import { Film, MessageCircle, ShoppingBag, Users } from 'lucide-react';
 import { auth, getFriendlyError, googleProvider } from '../lib/firebase';
 import { PWAInstallButton } from './PWAInstallButton';
 
+const REDIRECT_FLAG = 'conect_auth_redirect_pending';
+
+function isStandalonePWA(): boolean {
+  if (typeof window === 'undefined') return false;
+  return (
+    window.matchMedia?.('(display-mode: standalone)').matches ||
+    (window.navigator as { standalone?: boolean }).standalone === true
+  );
+}
+
 export function AuthGate() {
   const [busy, setBusy] = useState(false);
+  const [checkingRedirect, setCheckingRedirect] = useState(true);
   const [error, setError] = useState('');
 
+  const isTopLevel =
+    typeof window !== 'undefined' && window.self === window.top;
+
   useEffect(() => {
-    void getRedirectResult(auth).catch((err) => {
-      setError(getFriendlyError(err, 'Could not finish sign-in. Please try again.'));
-    });
+    let active = true;
+    void getRedirectResult(auth)
+      .then((result) => {
+        if (!active) return;
+        const wasPending = sessionStorage.getItem(REDIRECT_FLAG) === '1';
+        sessionStorage.removeItem(REDIRECT_FLAG);
+        if (wasPending && !result && !auth.currentUser) {
+          setError(
+            'Sign-in did not complete after returning to the app. Please make sure the latest update is live and "https://conect-phi.vercel.app/__/auth/handler" is added to Authorized redirect URIs in Google Cloud.'
+          );
+        }
+      })
+      .catch((err) => {
+        if (!active) return;
+        sessionStorage.removeItem(REDIRECT_FLAG);
+        setError(getFriendlyError(err, 'Could not finish sign-in. Please try again.'));
+      })
+      .finally(() => {
+        if (active) setCheckingRedirect(false);
+      });
+    return () => {
+      active = false;
+    };
   }, []);
+
+  const startRedirect = async () => {
+    sessionStorage.setItem(REDIRECT_FLAG, '1');
+    try {
+      await signInWithRedirect(auth, googleProvider);
+    } catch (redirectErr) {
+      sessionStorage.removeItem(REDIRECT_FLAG);
+      setError(
+        getFriendlyError(redirectErr, 'Could not start redirect sign-in. Please try again.')
+      );
+      setBusy(false);
+    }
+  };
 
   const handleGoogleSignIn = async () => {
     setBusy(true);
     setError('');
+
+    // Installed standalone PWAs on mobile handle same-origin redirects much more reliably than pop-ups
+    if (isTopLevel && isStandalonePWA() && window.location.hostname === 'conect-phi.vercel.app') {
+      await startRedirect();
+      return;
+    }
+
     try {
       await signInWithPopup(auth, googleProvider);
     } catch (err) {
@@ -24,43 +78,24 @@ export function AuthGate() {
         err && typeof err === 'object' && 'code' in err
           ? String((err as { code?: unknown }).code || '')
           : '';
-      const isTopLevel =
-        typeof window !== 'undefined' && window.self === window.top;
       if (
         isTopLevel &&
         (code === 'auth/popup-blocked' ||
           code === 'auth/operation-not-supported-in-this-environment')
       ) {
-        try {
-          await signInWithRedirect(auth, googleProvider);
-          return;
-        } catch (redirectErr) {
-          setError(
-            getFriendlyError(redirectErr, 'Could not sign in right now. Please try again.')
-          );
-        }
-      } else {
-        setError(getFriendlyError(err, 'Could not sign in right now. Please try again.'));
+        await startRedirect();
+        return;
       }
+      setError(getFriendlyError(err, 'Could not sign in right now. Please try again.'));
     } finally {
       setBusy(false);
     }
   };
 
-  const isTopLevel =
-    typeof window !== 'undefined' && window.self === window.top;
-
   const handleRedirectSignIn = async () => {
     setBusy(true);
     setError('');
-    try {
-      await signInWithRedirect(auth, googleProvider);
-    } catch (redirectErr) {
-      setError(
-        getFriendlyError(redirectErr, 'Could not start redirect sign-in. Please try again.')
-      );
-      setBusy(false);
-    }
+    await startRedirect();
   };
 
   return (
@@ -99,10 +134,16 @@ export function AuthGate() {
           <button
             type="button"
             onClick={handleGoogleSignIn}
-            disabled={busy}
+            disabled={busy || (checkingRedirect && typeof window !== 'undefined' && sessionStorage.getItem(REDIRECT_FLAG) === '1')}
             className="w-full h-12 rounded-xl bg-[#1c7c0f] hover:bg-[#229613] disabled:opacity-60 text-white text-sm font-bold transition-colors flex items-center justify-center gap-2.5 cursor-pointer"
           >
-            <span>{busy ? 'Signing in...' : 'Continue with Google'}</span>
+            <span>
+              {busy
+                ? 'Signing in...'
+                : checkingRedirect && typeof window !== 'undefined' && sessionStorage.getItem(REDIRECT_FLAG) === '1'
+                ? 'Finishing sign-in...'
+                : 'Continue with Google'}
+            </span>
           </button>
 
           {error && (

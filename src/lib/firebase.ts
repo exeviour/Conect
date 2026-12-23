@@ -4,7 +4,13 @@ import { doc, getDocFromServer, getFirestore } from 'firebase/firestore';
 import { getStorage } from 'firebase/storage';
 import firebaseConfig from '../../firebase-applet-config.json';
 
-const app = initializeApp(firebaseConfig);
+const hostname = typeof window !== 'undefined' ? window.location.hostname : '';
+const resolvedFirebaseConfig =
+  hostname === 'conect-phi.vercel.app'
+    ? { ...firebaseConfig, authDomain: hostname }
+    : firebaseConfig;
+
+const app = initializeApp(resolvedFirebaseConfig);
 export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
 export const auth = getAuth(app);
 export const storage = getStorage(app);
