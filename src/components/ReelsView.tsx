@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   Bookmark,
+  Loader2,
   MessageCircle,
   MoreVertical,
   Share2,
@@ -10,65 +11,92 @@ import {
   Volume2,
   VolumeX,
 } from 'lucide-react';
-import type { PostItem } from '../types';
-import { downloadMediaFile, getBlobUrl, isVideoBlob } from '../utils/storage';
+import type { CloudComment, CloudPost, MediaEntry, PublicProfile } from '../types';
+import {
+  addPostComment,
+  createCloudPost,
+  deleteCloudPost,
+  incrementPostShare,
+  isPostLikedByUser,
+  submitContentReport,
+  subscribePostComments,
+  toggleBookmark,
+  togglePostLike,
+} from '../services/firestore';
+import { downloadRemoteMedia, uploadMediaFile } from '../services/media';
+import { getFriendlyError } from '../lib/firebase';
 import { Avatar } from './Avatar';
 import { MediaMenuSheet } from './MediaViewer';
 
 interface ReelsViewProps {
-  posts: PostItem[];
-  userName: string;
-  avatarSrc?: string;
-  likedReels: string[];
-  favReels: string[];
-  onToggleReelFlag: (list: 'likedReels' | 'favReels', key: string) => void;
-  onAddPost: (post: PostItem) => Promise<boolean>;
-  onUpdatePost: (post: PostItem) => Promise<boolean>;
-  onDeletePost: (at: number) => Promise<boolean>;
-  onOpenProfile: () => void;
+  me: PublicProfile;
+  profilesMap: Record<string, PublicProfile>;
+  posts: CloudPost[];
+  savedReelIds: Set<string>;
+  onOpenUser: (uid: string) => void;
 }
 
 interface ReelEntry {
   key: string;
-  post: PostItem;
-  file: File | Blob;
+  post: CloudPost;
+  media: MediaEntry;
 }
 
 export function ReelsView({
+  me,
+  profilesMap,
   posts,
-  userName,
-  avatarSrc,
-  likedReels,
-  favReels,
-  onToggleReelFlag,
-  onAddPost,
-  onUpdatePost,
-  onDeletePost,
-  onOpenProfile,
+  savedReelIds,
+  onOpenUser,
 }: ReelsViewProps) {
   const [muted, setMuted] = useState(true);
-  const [openCommentsKey, setOpenCommentsKey] = useState<string | null>(null);
+  const [openCommentsPostId, setOpenCommentsPostId] = useState<string | null>(null);
+  const [comments, setComments] = useState<CloudComment[]>([]);
   const [commentText, setCommentText] = useState('');
   const [notice, setNotice] = useState('');
+  const [uploading, setUploading] = useState(false);
   const [confirmDeleteKey, setConfirmDeleteKey] = useState<string | null>(null);
   const [menuEntry, setMenuEntry] = useState<ReelEntry | null>(null);
+  const [likedMap, setLikedMap] = useState<Record<string, boolean>>({});
   const containerRef = useRef<HTMLDivElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
   const reels: ReelEntry[] = [];
   for (const post of posts) {
-    if (post.listing) continue;
-    const files = post.files && post.files.length > 0 ? post.files : post.file ? [post.file] : [];
-    files.forEach((f, idx) => {
-      if (isVideoBlob(f)) {
+    if (post.kind === 'story' || post.kind === 'highlight') continue;
+    post.media.forEach((m, idx) => {
+      if (m.type === 'video') {
         reels.push({
-          key: `reel-${post.at}-${idx}`,
+          key: `reel-${post.id}-${idx}`,
           post,
-          file: f,
+          media: m,
         });
       }
     });
   }
+
+  useEffect(() => {
+    let active = true;
+    const uniqueIds = Array.from(new Set(reels.map((r) => r.post.id)));
+    Promise.all(
+      uniqueIds.map(async (id) => [id, await isPostLikedByUser(id, me.uid)] as const)
+    ).then((pairs) => {
+      if (!active) return;
+      const next: Record<string, boolean> = {};
+      pairs.forEach(([id, yes]) => {
+        next[id] = yes;
+      });
+      setLikedMap(next);
+    });
+    return () => {
+      active = false;
+    };
+  }, [reels.length, me.uid]);
+
+  useEffect(() => {
+    if (!openCommentsPostId) return;
+    return subscribePostComments(openCommentsPostId, setComments);
+  }, [openCommentsPostId]);
 
   useEffect(() => {
     const container = containerRef.current;
@@ -95,36 +123,61 @@ export function ReelsView({
 
   const handleUploadVideo = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
-    if (file.size > 32 * 1024 * 1024) {
-      setNotice('Choose a video under 32 MB.');
-      e.target.value = '';
+    if (file.size > 40 * 1024 * 1024) {
+      setNotice('Choose a video under 40 MB.');
       return;
     }
-    const ok = await onAddPost({
-      n: userName,
-      t: '',
-      file,
-      files: [file],
-      at: Date.now(),
-    });
-    e.target.value = '';
-    setNotice(ok ? '' : 'Could not save video on this device.');
+    setUploading(true);
+    setNotice('Uploading reel...');
+    try {
+      const uploaded = await uploadMediaFile(me.uid, 'posts', file);
+      await createCloudPost({
+        author: me,
+        kind: 'reel',
+        text: '',
+        media: [uploaded],
+      });
+      setNotice('');
+    } catch (err) {
+      setNotice(
+        err instanceof Error && err.message.includes('Firebase Storage')
+          ? err.message
+          : getFriendlyError(err, 'Could not upload video.')
+      );
+    } finally {
+      setUploading(false);
+    }
   };
 
-  const handleCommentSend = async (post: PostItem) => {
+  const handleToggleLike = async (postId: string) => {
+    const prev = Boolean(likedMap[postId]);
+    setLikedMap((m) => ({ ...m, [postId]: !prev }));
+    try {
+      await togglePostLike(postId, me.uid, prev);
+    } catch {
+      setLikedMap((m) => ({ ...m, [postId]: prev }));
+    }
+  };
+
+  const handleCommentSend = async (postId: string) => {
     const t = commentText.trim();
     if (!t) return;
-    const comments = [...(post.comments || []), { n: userName, t, at: Date.now() }];
-    await onUpdatePost({ ...post, comments });
     setCommentText('');
+    try {
+      await addPostComment(postId, me, t);
+    } catch {
+      setNotice('Could not send comment.');
+    }
   };
 
-  const handleShare = async (post: PostItem) => {
+  const handleShare = async (post: CloudPost, authorName: string) => {
     try {
       await navigator.clipboard.writeText(
-        `Watch ${post.n || userName}'s reel on Pamwe. ${post.t || ''}`
+        `Watch ${authorName}'s reel on Conect. ${post.text || ''}`
       );
+      void incrementPostShare(post.id);
       setNotice('Text copied.');
     } catch {
       setNotice('Could not copy.');
@@ -137,9 +190,13 @@ export function ReelsView({
       setNotice('Tap delete again to remove this reel.');
       return;
     }
-    await onDeletePost(entry.post.at);
-    setConfirmDeleteKey(null);
-    setNotice('');
+    try {
+      await deleteCloudPost(entry.post.id);
+      setConfirmDeleteKey(null);
+      setNotice('');
+    } catch {
+      setNotice('Could not delete reel.');
+    }
   };
 
   if (!reels.length) {
@@ -148,15 +205,20 @@ export function ReelsView({
         <div className="max-w-xs space-y-4">
           <p className="text-base font-semibold">No reels yet</p>
           <p className="text-sm text-[#9aa0a6]">
-            Upload a video from Home, Profile, or right here to watch it in vertical full-screen reels.
+            Upload a video from Home, Profile, or right here so everyone on Conect can watch it in Reels.
           </p>
           <button
             type="button"
+            disabled={uploading}
             onClick={() => fileRef.current?.click()}
-            className="inline-flex items-center justify-center gap-2 h-11 px-5 rounded-xl bg-[#1c7c0f] hover:bg-[#229613] text-white text-sm font-semibold transition-colors cursor-pointer"
+            className="inline-flex items-center justify-center gap-2 h-11 px-5 rounded-xl bg-[#1c7c0f] hover:bg-[#229613] text-white text-sm font-semibold transition-colors cursor-pointer disabled:opacity-60"
           >
-            <Upload className="w-4 h-4" />
-            Upload video reel
+            {uploading ? (
+              <Loader2 className="w-4 h-4 animate-spin" />
+            ) : (
+              <Upload className="w-4 h-4" />
+            )}
+            {uploading ? 'Uploading...' : 'Upload video reel'}
           </button>
           <input
             ref={fileRef}
@@ -178,11 +240,13 @@ export function ReelsView({
         className="h-full overflow-y-auto snap-y snap-mandatory no-scrollbar"
       >
         {reels.map((entry) => {
-          const url = getBlobUrl(entry.file);
-          const isLiked = likedReels.includes(entry.key);
-          const isFav = favReels.includes(entry.key);
-          const comments = entry.post.comments || [];
-          const commentsOpen = openCommentsKey === entry.key;
+          const author = profilesMap[entry.post.authorId];
+          const authorName = author?.displayName || entry.post.authorName;
+          const authorAvatar = author?.avatarUrl || entry.post.authorAvatar;
+          const isLiked = Boolean(likedMap[entry.post.id]);
+          const isSaved = savedReelIds.has(entry.post.id);
+          const isMine = entry.post.authorId === me.uid;
+          const commentsOpen = openCommentsPostId === entry.post.id;
 
           return (
             <div
@@ -190,7 +254,7 @@ export function ReelsView({
               className="relative h-full w-full snap-start snap-always flex items-center justify-center bg-black"
             >
               <video
-                src={`${url}#t=0.1`}
+                src={`${entry.media.url}#t=0.1`}
                 loop
                 muted={muted}
                 playsInline
@@ -215,6 +279,20 @@ export function ReelsView({
               <div className="absolute top-3 right-3 flex items-center gap-2">
                 <button
                   type="button"
+                  onClick={() => fileRef.current?.click()}
+                  disabled={uploading}
+                  aria-label="Upload reel"
+                  title="Upload reel"
+                  className="w-10 h-10 rounded-full bg-black/55 text-white flex items-center justify-center hover:bg-black/75 cursor-pointer disabled:opacity-50"
+                >
+                  {uploading ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : (
+                    <Upload className="w-4 h-4" />
+                  )}
+                </button>
+                <button
+                  type="button"
                   onClick={() => setMuted((m) => !m)}
                   aria-label={muted ? 'Unmute video' : 'Mute video'}
                   className="w-10 h-10 rounded-full bg-black/55 text-white flex items-center justify-center hover:bg-black/75 cursor-pointer"
@@ -235,9 +313,9 @@ export function ReelsView({
               <div className="absolute right-3 bottom-24 flex flex-col gap-3">
                 <button
                   type="button"
-                  onClick={() => onToggleReelFlag('likedReels', entry.key)}
+                  onClick={() => void handleToggleLike(entry.post.id)}
                   aria-label="Like"
-                  className={`w-11 h-11 rounded-full bg-black/55 flex items-center justify-center cursor-pointer transition-colors ${
+                  className={`w-11 h-11 rounded-full bg-black/55 flex flex-col items-center justify-center cursor-pointer transition-colors ${
                     isLiked ? 'text-[#6cc85a]' : 'text-white hover:bg-black/75'
                   }`}
                 >
@@ -246,7 +324,9 @@ export function ReelsView({
 
                 <button
                   type="button"
-                  onClick={() => setOpenCommentsKey(commentsOpen ? null : entry.key)}
+                  onClick={() =>
+                    setOpenCommentsPostId(commentsOpen ? null : entry.post.id)
+                  }
                   aria-label="Comment"
                   className="w-11 h-11 rounded-full bg-black/55 text-white flex items-center justify-center hover:bg-black/75 cursor-pointer"
                 >
@@ -255,7 +335,7 @@ export function ReelsView({
 
                 <button
                   type="button"
-                  onClick={() => handleShare(entry.post)}
+                  onClick={() => void handleShare(entry.post, authorName)}
                   aria-label="Share"
                   className="w-11 h-11 rounded-full bg-black/55 text-white flex items-center justify-center hover:bg-black/75 cursor-pointer"
                 >
@@ -264,35 +344,39 @@ export function ReelsView({
 
                 <button
                   type="button"
-                  onClick={() => onToggleReelFlag('favReels', entry.key)}
-                  aria-label="Add to favorites"
+                  onClick={() => void toggleBookmark(me.uid, 'reel', entry.post.id, isSaved)}
+                  aria-label="Save reel"
                   className={`w-11 h-11 rounded-full bg-black/55 flex items-center justify-center cursor-pointer transition-colors ${
-                    isFav ? 'text-[#6cc85a]' : 'text-white hover:bg-black/75'
+                    isSaved ? 'text-[#6cc85a]' : 'text-white hover:bg-black/75'
                   }`}
                 >
-                  <Bookmark className={`w-5 h-5 ${isFav ? 'fill-[#6cc85a]/25' : ''}`} />
+                  <Bookmark className={`w-5 h-5 ${isSaved ? 'fill-[#6cc85a]/25' : ''}`} />
                 </button>
 
-                <button
-                  type="button"
-                  onClick={() => handleDelete(entry)}
-                  aria-label="Delete reel"
-                  className="w-11 h-11 rounded-full bg-black/55 text-white flex items-center justify-center hover:bg-[#c62828] cursor-pointer"
-                >
-                  <Trash2 className="w-5 h-5" />
-                </button>
+                {isMine && (
+                  <button
+                    type="button"
+                    onClick={() => void handleDelete(entry)}
+                    aria-label="Delete reel"
+                    className="w-11 h-11 rounded-full bg-black/55 text-white flex items-center justify-center hover:bg-[#c62828] cursor-pointer"
+                  >
+                    <Trash2 className="w-5 h-5" />
+                  </button>
+                )}
               </div>
 
               <div className="absolute left-3 right-16 bottom-5 text-white space-y-1.5 drop-shadow">
                 <button
                   type="button"
-                  onClick={onOpenProfile}
+                  onClick={() => onOpenUser(entry.post.authorId)}
                   className="flex items-center gap-2.5 cursor-pointer"
                 >
-                  <Avatar name={entry.post.n || userName} src={avatarSrc} size="sm" />
-                  <span className="font-semibold text-sm">{entry.post.n || userName}</span>
+                  <Avatar name={authorName} src={authorAvatar} size="sm" />
+                  <span className="font-semibold text-sm">{authorName}</span>
                 </button>
-                {entry.post.t && <p className="text-sm leading-snug">{entry.post.t}</p>}
+                {entry.post.text && (
+                  <p className="text-sm leading-snug line-clamp-2">{entry.post.text}</p>
+                )}
                 {notice && <p className="text-xs text-[#ffe9a0]">{notice}</p>}
               </div>
 
@@ -304,7 +388,7 @@ export function ReelsView({
                     </span>
                     <button
                       type="button"
-                      onClick={() => setOpenCommentsKey(null)}
+                      onClick={() => setOpenCommentsPostId(null)}
                       className="text-xs text-[#9aa0a6] hover:text-white cursor-pointer"
                     >
                       Close
@@ -314,13 +398,13 @@ export function ReelsView({
                     {comments.length === 0 ? (
                       <p className="text-xs text-[#9aa0a6]">No comments yet.</p>
                     ) : (
-                      comments.map((m, idx) => (
+                      comments.map((m) => (
                         <p
-                          key={idx}
+                          key={m.id}
                           className="bg-[#2a2c30] rounded-xl px-3 py-2 text-sm text-[#e8e9eb]"
                         >
-                          <strong className="mr-1.5">{m.n}</strong>
-                          {m.t}
+                          <strong className="mr-1.5">{m.authorName}</strong>
+                          {m.text}
                         </p>
                       ))
                     )}
@@ -331,14 +415,14 @@ export function ReelsView({
                       value={commentText}
                       onChange={(e) => setCommentText(e.target.value)}
                       onKeyDown={(e) => {
-                        if (e.key === 'Enter') handleCommentSend(entry.post);
+                        if (e.key === 'Enter') void handleCommentSend(entry.post.id);
                       }}
                       placeholder="Write a comment"
                       className="flex-1 min-w-0 h-10 px-3.5 rounded-lg bg-[#2a2c30] border border-[#3d4147] text-sm text-white placeholder:text-[#9aa0a6] focus:outline-none focus:border-[#6cc85a]"
                     />
                     <button
                       type="button"
-                      onClick={() => handleCommentSend(entry.post)}
+                      onClick={() => void handleCommentSend(entry.post.id)}
                       className="h-10 px-4 rounded-lg bg-[#1c7c0f] hover:bg-[#229613] text-white text-sm font-semibold cursor-pointer"
                     >
                       Send
@@ -351,23 +435,38 @@ export function ReelsView({
         })}
       </div>
 
+      <input
+        ref={fileRef}
+        type="file"
+        accept="video/*"
+        hidden
+        onChange={handleUploadVideo}
+      />
+
       {menuEntry && (
         <MediaMenuSheet
           isVideo
-          onSaveToPhone={() => {
+          onSaveToPhone={async () => {
             const target = menuEntry;
             setMenuEntry(null);
-            const ok = downloadMediaFile(target.file, undefined, `conect-reel-${target.post.at}`);
+            const ok = await downloadRemoteMedia(target.media.url, `conect-reel-${target.post.id}`);
             setNotice(ok ? 'Saved to your device storage.' : 'Could not save file on this device.');
           }}
           onShareExternal={async () => {
             const target = menuEntry;
+            const author = profilesMap[target.post.authorId];
             setMenuEntry(null);
-            await handleShare(target.post);
+            await handleShare(target.post, author?.displayName || target.post.authorName);
           }}
-          onReport={() => {
+          onReport={async () => {
+            const target = menuEntry;
             setMenuEntry(null);
-            setNotice('Thanks, we received your report for this video.');
+            try {
+              await submitContentReport(me.uid, 'reel', target.post.id, 'User reported reel');
+              setNotice('Thanks, we received your report for this video.');
+            } catch {
+              setNotice('Could not submit report.');
+            }
           }}
           onClose={() => setMenuEntry(null)}
         />

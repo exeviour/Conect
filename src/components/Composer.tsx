@@ -1,16 +1,17 @@
 import React, { useRef, useState } from 'react';
-import { ImagePlus } from 'lucide-react';
-import type { PostItem } from '../types';
+import { ImagePlus, Loader2 } from 'lucide-react';
+import type { MediaEntry, PostKind, PublicProfile } from '../types';
+import { createCloudPost } from '../services/firestore';
+import { uploadMediaFile } from '../services/media';
+import { getFriendlyError } from '../lib/firebase';
 import { Avatar } from './Avatar';
 
 interface ComposerProps {
-  userName: string;
-  avatarSrc?: string;
+  me: PublicProfile;
   onOpenProfile: () => void;
-  onAddPost: (post: PostItem) => Promise<boolean>;
 }
 
-export function Composer({ userName, avatarSrc, onOpenProfile, onAddPost }: ComposerProps) {
+export function Composer({ me, onOpenProfile }: ComposerProps) {
   const [text, setText] = useState('');
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
@@ -23,54 +24,70 @@ export function Composer({ userName, avatarSrc, onOpenProfile, onAddPost }: Comp
     el.style.height = `${Math.min(el.scrollHeight, 220)}px`;
   };
 
+  const resetInput = () => {
+    setText('');
+    if (textRef.current) textRef.current.style.height = '';
+  };
+
   const handleTextSubmit = async () => {
     if (!text.trim() || busy) return;
     setBusy(true);
-    const ok = await onAddPost({
-      n: userName,
-      t: text,
-      at: Date.now(),
-    });
-    setText('');
-    if (textRef.current) textRef.current.style.height = '';
-    setNotice(ok ? '' : 'Could not save on this device. It will disappear when you close the app.');
-    setBusy(false);
+    setNotice('');
+    try {
+      await createCloudPost({
+        author: me,
+        kind: 'post',
+        text,
+        media: [],
+      });
+      resetInput();
+    } catch (err) {
+      setNotice(getFriendlyError(err, 'Could not publish your post.'));
+    } finally {
+      setBusy(false);
+    }
   };
 
   const handleFiles = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(e.target.files || []);
+    e.target.value = '';
     if (!files.length) return;
-    const totalSize = files.reduce((sum, f) => sum + f.size, 0);
     if (files.length > 10) {
       setNotice('Choose up to 10 files.');
-      e.target.value = '';
       return;
     }
+    const totalSize = files.reduce((sum, f) => sum + f.size, 0);
     if (totalSize > 50e6) {
       setNotice('Choose files under 50 MB in total.');
-      e.target.value = '';
       return;
     }
+
     setBusy(true);
-    setNotice('');
-    const ok = await onAddPost({
-      n: userName,
-      t: text,
-      file: files[0],
-      files,
-      at: Date.now(),
-    });
-    setText('');
-    if (textRef.current) textRef.current.style.height = '';
-    e.target.value = '';
-    setNotice(
-      ok
-        ? files.some((f) => f.type.startsWith('video'))
-          ? 'Video posted and added to Reels.'
-          : ''
-        : 'Could not save on this device. It will disappear when you close the app.'
-    );
-    setBusy(false);
+    setNotice('Uploading...');
+    try {
+      const uploaded: MediaEntry[] = [];
+      for (const file of files) {
+        uploaded.push(await uploadMediaFile(me.uid, 'posts', file));
+      }
+      const hasVideo = uploaded.some((m) => m.type === 'video');
+      const kind: PostKind = 'post';
+      await createCloudPost({
+        author: me,
+        kind,
+        text,
+        media: uploaded,
+      });
+      resetInput();
+      setNotice(hasVideo ? 'Video shared to Feeds and Reels!' : '');
+    } catch (err) {
+      setNotice(
+        err instanceof Error && err.message.includes('Firebase Storage')
+          ? err.message
+          : getFriendlyError(err, 'Could not upload media right now.')
+      );
+    } finally {
+      setBusy(false);
+    }
   };
 
   return (
@@ -80,15 +97,16 @@ export function Composer({ userName, avatarSrc, onOpenProfile, onAddPost }: Comp
           type="button"
           onClick={onOpenProfile}
           aria-label="Your profile picture"
-          className="shrink-0 rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6cc85a]"
+          className="shrink-0 rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6cc85a] cursor-pointer"
         >
-          <Avatar name={userName} src={avatarSrc} size="md" />
+          <Avatar name={me.displayName} src={me.avatarUrl} size="md" />
         </button>
 
         <textarea
           ref={textRef}
           rows={1}
           value={text}
+          disabled={busy}
           onChange={(e) => {
             setText(e.target.value);
             resizeTextarea(e.target);
@@ -96,12 +114,12 @@ export function Composer({ userName, avatarSrc, onOpenProfile, onAddPost }: Comp
           onKeyDown={(e) => {
             if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
               e.preventDefault();
-              handleTextSubmit();
+              void handleTextSubmit();
             }
           }}
           placeholder="What's on your mind?"
           aria-label="What's on your mind?"
-          className="flex-1 min-w-0 min-h-[44px] max-h-[220px] py-2.5 px-4 rounded-2xl bg-[#2a2c30] border border-[#3d4147] text-sm text-[#e8e9eb] placeholder:text-[#9aa0a6] focus:outline-none focus:border-[#6cc85a] resize-none overflow-y-auto whitespace-pre-wrap break-words leading-relaxed"
+          className="flex-1 min-w-0 min-h-[44px] max-h-[220px] py-2.5 px-4 rounded-2xl bg-[#2a2c30] border border-[#3d4147] text-sm text-[#e8e9eb] placeholder:text-[#9aa0a6] focus:outline-none focus:border-[#6cc85a] resize-none overflow-y-auto whitespace-pre-wrap break-words leading-relaxed disabled:opacity-60"
         />
 
         <button
@@ -112,7 +130,11 @@ export function Composer({ userName, avatarSrc, onOpenProfile, onAddPost }: Comp
           title="Add photos or videos"
           className="w-11 h-11 shrink-0 rounded-full flex items-center justify-center text-[#e8e9eb] hover:bg-[#2a2c30] transition-colors cursor-pointer disabled:opacity-50"
         >
-          <ImagePlus className="w-6 h-6 text-[#9fe08f]" />
+          {busy ? (
+            <Loader2 className="w-5 h-5 text-[#9fe08f] animate-spin" />
+          ) : (
+            <ImagePlus className="w-6 h-6 text-[#9fe08f]" />
+          )}
         </button>
         <input
           ref={fileRef}
@@ -127,11 +149,11 @@ export function Composer({ userName, avatarSrc, onOpenProfile, onAddPost }: Comp
       {text.trim() && (
         <button
           type="button"
-          onClick={handleTextSubmit}
+          onClick={() => void handleTextSubmit()}
           disabled={busy}
           className="w-full mt-3 h-11 rounded-xl bg-[#1c7c0f] hover:bg-[#229613] text-white text-sm font-semibold transition-colors cursor-pointer disabled:opacity-50"
         >
-          Post text
+          {busy ? 'Posting...' : 'Post'}
         </button>
       )}
 
@@ -140,7 +162,7 @@ export function Composer({ userName, avatarSrc, onOpenProfile, onAddPost }: Comp
       )}
 
       <p className="mt-2 text-xs text-[#9aa0a6]">
-        Videos you post also appear in the Reels tab on this device.
+        Posts are shared live with everyone on Conect. Videos also appear in Reels.
       </p>
     </div>
   );

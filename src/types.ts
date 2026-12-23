@@ -1,42 +1,48 @@
-export interface CommentItem {
-  n: string;
-  t: string;
-  at?: number;
+export interface MediaEntry {
+  url: string;
+  type: 'image' | 'video';
+  name: string;
 }
 
-export interface ChatMessage {
-  t: string;
-  me: boolean;
-  at?: number;
-}
+export type PostKind = 'post' | 'story' | 'highlight' | 'reel';
 
-export interface CallLog {
+export interface CloudPost {
   id: string;
-  video: boolean;
-  at: number;
+  authorId: string;
+  authorName: string;
+  authorAvatar?: string;
+  kind: PostKind;
+  visibility: 'public';
+  text: string;
+  media: MediaEntry[];
+  likesCount: number;
+  commentsCount: number;
+  sharesCount: number;
+  createdAtMs: number;
+  updatedAtMs: number;
 }
 
-export interface SocialState {
-  friends: string[];
-  requests: string[];
-  hidden: string[];
-  fav: string[];
+export interface CloudComment {
+  id: string;
+  authorId: string;
+  authorName: string;
+  authorAvatar?: string;
+  text: string;
+  createdAtMs: number;
 }
 
-export interface ProfileInfo {
-  cover?: string;
-  avatar?: string;
+export interface PublicProfile {
+  uid: string;
+  displayName: string;
+  displayNameLower: string;
+  avatarUrl?: string;
+  coverUrl?: string;
   bio?: string;
   pinned?: string;
   category?: string;
-  pageType?: string;
+  pageType?: '' | 'Personal' | 'Business' | 'Creator';
   city?: string;
   hometown?: string;
-  birthday?: string;
-  relationship?: string;
-  family?: string;
-  gender?: string;
-  languages?: string;
   work?: string;
   school?: string;
   university?: string;
@@ -50,57 +56,102 @@ export interface ProfileInfo {
   links?: string;
   groups?: string;
   offers?: string;
-  social?: string;
-  phone?: string;
-  email?: string;
-  media?: string;
-  [key: string]: string | undefined;
+  socialLinks?: string;
+  discoverable: boolean;
+  createdAtMs: number;
+  updatedAtMs: number;
 }
 
-export interface PostItem {
-  at: number;
-  n?: string;
-  t?: string;
-  file?: File | Blob;
-  files?: (File | Blob)[];
-  pic?: string;
-  story?: boolean;
-  highlight?: boolean;
-  listing?: boolean;
-  liked?: boolean;
-  fav?: boolean;
-  shares?: number;
-  comments?: CommentItem[];
-  // Listing fields
-  title?: string;
-  price?: number;
-  category?: string;
+export interface PrivateUserInfo {
+  ownerId: string;
+  email?: string;
+  phone?: string;
+  birthday?: string;
+  relationship?: string;
+  family?: string;
+  gender?: string;
+  languages?: string;
+  mediaKit?: string;
+  updatedAtMs: number;
+}
+
+export interface Bookmark {
+  id: string;
+  ownerId: string;
+  kind: 'post' | 'reel' | 'listing';
+  targetId: string;
+  createdAtMs: number;
+}
+
+export interface Friendship {
+  id: string;
+  participants: [string, string];
+  requesterId: string;
+  recipientId: string;
+  status: 'pending' | 'accepted';
+  createdAtMs: number;
+  updatedAtMs: number;
+}
+
+export interface CloudListing {
+  id: string;
+  sellerId: string;
+  sellerName: string;
+  sellerAvatar?: string;
+  title: string;
+  price: number;
+  category: string;
   town?: string;
   about?: string;
-  photo?: string;
-  sold?: boolean;
-  clicks?: number;
-  sample?: boolean;
-  iconKey?: string;
+  photoUrl?: string;
+  sold: boolean;
+  visibility: 'public';
+  clicksCount: number;
+  createdAtMs: number;
+  updatedAtMs: number;
 }
 
-export interface AppState {
-  name: string;
-  balance: number;
-  tx: unknown[];
-  chat: ChatMessage[];
-  posts: PostItem[];
-  threads?: Record<string, ChatMessage[]>;
-  social?: SocialState;
-  calls?: CallLog[];
-  saved?: string[];
-  info?: ProfileInfo;
-  likedReels?: string[];
-  favReels?: string[];
+export interface Conversation {
+  id: string;
+  participants: [string, string];
+  lastMessage: string;
+  lastSenderId: string;
+  lastMessageAtMs: number;
+  createdAtMs: number;
+  updatedAtMs: number;
+}
+
+export interface CloudMessage {
+  id: string;
+  senderId: string;
+  text: string;
+  createdAtMs: number;
+}
+
+export interface SdpPayload {
+  type: 'offer' | 'answer';
+  sdp: string;
+}
+
+export interface CloudCall {
+  id: string;
+  participants: [string, string];
+  callerId: string;
+  callerName: string;
+  callerAvatar?: string;
+  calleeId: string;
+  calleeName: string;
+  calleeAvatar?: string;
+  video: boolean;
+  status: 'ringing' | 'answered' | 'declined' | 'ended';
+  offer?: SdpPayload;
+  answer?: SdpPayload;
+  createdAtMs: number;
+  updatedAtMs: number;
 }
 
 export type TabId = 'home' | 'chat' | 'explore' | 'pay' | 'profile' | 'edit';
-export type MarketView = 'Explore' | 'Sell' | 'Your listings' | 'More' | 'Saved';
+export type MarketViewMode = 'Explore' | 'Sell' | 'Your listings' | 'More' | 'Saved';
 export type ChatViewMode = 'Messages' | 'Calls' | 'Friends';
 export type ProfileTab = 'All' | 'Reels' | 'Photos' | 'Memories' | 'Events';
 

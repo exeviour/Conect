@@ -1,26 +1,27 @@
 import { useEffect, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, MoreVertical, X } from 'lucide-react';
-import type { PostItem } from '../types';
-import { downloadMediaFile, getBlobUrl, isVideoBlob } from '../utils/storage';
+import type { CloudPost, PublicProfile } from '../types';
+import { submitContentReport } from '../services/firestore';
+import { downloadRemoteMedia } from '../services/media';
 import { Avatar } from './Avatar';
 import { MediaMenuSheet } from './MediaViewer';
 
 interface StoryViewerProps {
-  items: PostItem[];
+  items: CloudPost[];
   initialIndex: number;
-  userName: string;
-  avatarSrc?: string;
+  meUid: string;
+  profilesMap: Record<string, PublicProfile>;
   onClose: () => void;
-  onOpenProfile: () => void;
+  onOpenUser: (uid: string) => void;
 }
 
 export function StoryViewer({
   items,
   initialIndex,
-  userName,
-  avatarSrc,
+  meUid,
+  profilesMap,
   onClose,
-  onOpenProfile,
+  onOpenUser,
 }: StoryViewerProps) {
   const scrollerRef = useRef<HTMLDivElement>(null);
   const [index, setIndex] = useState(initialIndex);
@@ -28,7 +29,11 @@ export function StoryViewer({
   const [toast, setToast] = useState('');
 
   const activeItem = items[index];
-  const activeIsVideo = isVideoBlob(activeItem?.file);
+  const activeMedia = activeItem?.media[0];
+  const activeIsVideo = activeMedia?.type === 'video';
+  const activeAuthor = activeItem ? profilesMap[activeItem.authorId] : undefined;
+  const activeName = activeAuthor?.displayName || activeItem?.authorName || 'User';
+  const activeAvatar = activeAuthor?.avatarUrl || activeItem?.authorAvatar;
 
   const showToast = (msg: string) => {
     setToast(msg);
@@ -79,13 +84,15 @@ export function StoryViewer({
         <button
           type="button"
           onClick={() => {
-            onClose();
-            onOpenProfile();
+            if (activeItem) {
+              onClose();
+              onOpenUser(activeItem.authorId);
+            }
           }}
           className="flex items-center gap-2.5 min-w-0 cursor-pointer"
         >
-          <Avatar name={userName} src={avatarSrc} size="xs" />
-          <span className="font-semibold text-sm truncate">{userName}</span>
+          <Avatar name={activeName} src={activeAvatar} size="xs" />
+          <span className="font-semibold text-sm truncate">{activeName}</span>
         </button>
 
         <span className="text-xs text-white/75 tabular-nums">
@@ -126,16 +133,16 @@ export function StoryViewer({
         className="flex-1 min-h-0 flex overflow-x-auto snap-x snap-mandatory no-scrollbar"
       >
         {items.map((item) => {
-          const url = item.file ? getBlobUrl(item.file) : item.pic || '';
-          const isVideo = isVideoBlob(item.file);
+          const media = item.media[0];
+          if (!media) return null;
           return (
             <div
-              key={item.at}
+              key={item.id}
               className="flex-none w-full h-full flex items-center justify-center snap-start"
             >
-              {isVideo ? (
+              {media.type === 'video' ? (
                 <video
-                  src={`${url}#t=0.1`}
+                  src={`${media.url}#t=0.1`}
                   controls
                   playsInline
                   preload="metadata"
@@ -143,7 +150,7 @@ export function StoryViewer({
                 />
               ) : (
                 <img
-                  src={url}
+                  src={media.url}
                   alt="Story"
                   className="w-full h-full object-cover"
                 />
@@ -178,35 +185,44 @@ export function StoryViewer({
       {menuOpen && activeItem && (
         <MediaMenuSheet
           isVideo={activeIsVideo}
-          onSaveToPhone={() => {
+          onSaveToPhone={async () => {
             setMenuOpen(false);
-            const ok = downloadMediaFile(
-              activeItem.file,
-              activeItem.pic,
-              `conect-story-${activeItem.at}`
-            );
+            if (!activeMedia) return;
+            const ok = await downloadRemoteMedia(activeMedia.url, `conect-story-${activeItem.id}`);
             showToast(ok ? 'Saved to your device storage.' : 'Could not save file on this device.');
           }}
           onShareExternal={async () => {
             setMenuOpen(false);
             try {
               if (navigator.share) {
-                await navigator.share({ text: `${userName} on Conect` });
+                await navigator.share({ text: `${activeName} on Conect` });
                 return;
               }
             } catch {
               // ignore
             }
             try {
-              await navigator.clipboard.writeText(`${userName} on Conect`);
+              await navigator.clipboard.writeText(`${activeName} on Conect`);
               showToast('Copied text to share.');
             } catch {
               showToast('Could not share on this device.');
             }
           }}
-          onReport={() => {
+          onReport={async () => {
             setMenuOpen(false);
-            showToast(`Thanks, we received your report for this ${activeIsVideo ? 'video' : 'photo'}.`);
+            try {
+              await submitContentReport(
+                meUid,
+                'story',
+                activeItem.id,
+                `User reported story ${activeIsVideo ? 'video' : 'photo'}`
+              );
+              showToast(
+                `Thanks, we received your report for this ${activeIsVideo ? 'video' : 'photo'}.`
+              );
+            } catch {
+              showToast('Could not submit report.');
+            }
           }}
           onClose={() => setMenuOpen(false)}
         />

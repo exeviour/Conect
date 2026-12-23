@@ -10,8 +10,15 @@ import {
   ThumbsUp,
   X,
 } from 'lucide-react';
-import type { PostItem } from '../types';
-import { downloadMediaFile, formatShortDate, getBlobUrl, isVideoBlob } from '../utils/storage';
+import type { CloudComment, CloudPost, PublicProfile } from '../types';
+import {
+  addPostComment,
+  incrementPostShare,
+  submitContentReport,
+  subscribePostComments,
+} from '../services/firestore';
+import { downloadRemoteMedia } from '../services/media';
+import { formatShortDate } from '../utils/storage';
 import { Avatar } from './Avatar';
 
 interface MediaMenuSheetProps {
@@ -72,39 +79,44 @@ export function MediaMenuSheet({
 }
 
 interface MediaViewerProps {
-  post: PostItem;
+  post: CloudPost;
   initialIndex?: number;
-  userName: string;
-  avatarSrc?: string;
+  me: PublicProfile;
+  authorProfile?: PublicProfile;
+  isLiked: boolean;
+  isSaved: boolean;
+  onToggleLike: () => void;
+  onToggleSave: () => void;
   onClose: () => void;
-  onOpenProfile: () => void;
-  onUpdatePost: (post: PostItem) => Promise<boolean>;
+  onOpenUser: (uid: string) => void;
 }
 
 export function MediaViewer({
   post,
   initialIndex = 0,
-  userName,
-  avatarSrc,
+  me,
+  authorProfile,
+  isLiked,
+  isSaved,
+  onToggleLike,
+  onToggleSave,
   onClose,
-  onOpenProfile,
-  onUpdatePost,
+  onOpenUser,
 }: MediaViewerProps) {
-  const files = post.files && post.files.length > 0 ? post.files : post.file ? [post.file] : [];
-  const totalCount = files.length > 0 ? files.length : post.pic ? 1 : 0;
-
+  const media = post.media || [];
   const scrollerRef = useRef<HTMLDivElement>(null);
   const [index, setIndex] = useState(initialIndex);
   const [menuOpen, setMenuOpen] = useState(false);
   const [toast, setToast] = useState('');
   const [commentsOpen, setCommentsOpen] = useState(false);
+  const [comments, setComments] = useState<CloudComment[]>([]);
   const [commentText, setCommentText] = useState('');
   const [captionExpanded, setCaptionExpanded] = useState(false);
 
-  const activeFile = files[index];
-  const activeIsVideo = isVideoBlob(activeFile);
-  const authorName = post.n || userName;
-  const comments = post.comments || [];
+  const activeMedia = media[index];
+  const activeIsVideo = activeMedia?.type === 'video';
+  const authorName = authorProfile?.displayName || post.authorName;
+  const authorAvatar = authorProfile?.avatarUrl || post.authorAvatar;
 
   const showToast = (msg: string) => {
     setToast(msg);
@@ -119,6 +131,11 @@ export function MediaViewer({
       el.scrollLeft = initialIndex * el.clientWidth;
     }
   }, [initialIndex]);
+
+  useEffect(() => {
+    if (!commentsOpen) return;
+    return subscribePostComments(post.id, setComments);
+  }, [commentsOpen, post.id]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -144,58 +161,70 @@ export function MediaViewer({
     }
   };
 
-  const handleSaveToPhone = () => {
+  const handleSaveToPhone = async () => {
     setMenuOpen(false);
-    const ok = downloadMediaFile(activeFile, post.pic, `conect-${post.at}-${index + 1}`);
+    if (!activeMedia) return;
+    const ok = await downloadRemoteMedia(activeMedia.url, `conect-${post.id}-${index + 1}`);
     showToast(ok ? 'Saved to your device storage.' : 'Could not save file on this device.');
   };
 
   const handleShareExternal = async () => {
     setMenuOpen(false);
-    const shareText = `${authorName} on Conect${post.t ? `: ${post.t}` : ''}`;
+    const shareText = `${authorName} on Conect${post.text ? `: ${post.text}` : ''}`;
     try {
       if (navigator.share) {
-        if (activeFile instanceof File && navigator.canShare?.({ files: [activeFile] })) {
-          await navigator.share({ files: [activeFile], text: shareText });
-        } else {
-          await navigator.share({ text: shareText });
-        }
-        onUpdatePost({ ...post, shares: (post.shares || 0) + 1 });
+        await navigator.share({
+          text: shareText,
+          url: activeMedia?.url?.startsWith('http') ? activeMedia.url : window.location.origin,
+        });
+        void incrementPostShare(post.id);
         return;
       }
     } catch {
-      // Fall through to clipboard copy if share sheet dismissed/unsupported
+      // Fall through to clipboard copy
     }
     try {
       await navigator.clipboard.writeText(shareText);
-      onUpdatePost({ ...post, shares: (post.shares || 0) + 1 });
-      showToast('Copied link text to share.');
+      void incrementPostShare(post.id);
+      showToast('Copied text to share.');
     } catch {
       showToast('Could not share on this device.');
     }
   };
 
-  const handleReport = () => {
+  const handleReport = async () => {
     setMenuOpen(false);
-    showToast(`Thanks, we received your report for this ${activeIsVideo ? 'video' : 'photo'}.`);
+    try {
+      await submitContentReport(
+        me.uid,
+        activeIsVideo ? 'reel' : 'post',
+        post.id,
+        `User reported ${activeIsVideo ? 'video' : 'photo'}`
+      );
+      showToast(`Thanks, we received your report for this ${activeIsVideo ? 'video' : 'photo'}.`);
+    } catch {
+      showToast('Could not submit report right now.');
+    }
   };
 
-  const handleSendComment = () => {
+  const handleSendComment = async () => {
     const t = commentText.trim();
     if (!t) return;
-    const nextComments = [...comments, { n: userName, t, at: Date.now() }];
-    onUpdatePost({ ...post, comments: nextComments });
     setCommentText('');
+    try {
+      await addPostComment(post.id, me, t);
+    } catch {
+      showToast('Could not send comment.');
+    }
   };
 
-  const caption = post.t || '';
+  const caption = post.text || '';
   const hasMultipleLines = /\r?\n/.test(caption);
   const isLongCaption = hasMultipleLines || caption.length > 60;
   const firstLine = caption.split(/\r?\n/).find((l) => l.trim().length > 0) || caption;
 
   return (
     <div className="fixed inset-0 z-50 bg-black flex flex-col text-white">
-      {/* Top bar: X on left, 3 dots on right */}
       <div className="shrink-0 flex items-center justify-between px-2 py-2 bg-gradient-to-b from-black/80 to-transparent z-10">
         <button
           type="button"
@@ -206,9 +235,9 @@ export function MediaViewer({
           <X className="w-6 h-6" />
         </button>
 
-        {totalCount > 1 && (
+        {media.length > 1 && (
           <span className="text-xs font-medium text-white/80 tabular-nums">
-            {index + 1} / {totalCount}
+            {index + 1} / {media.length}
           </span>
         )}
 
@@ -223,83 +252,65 @@ export function MediaViewer({
         </button>
       </div>
 
-      {/* Media viewport */}
       <div
         ref={scrollerRef}
         onScroll={handleScroll}
         className="flex-1 min-h-0 flex overflow-x-auto snap-x snap-mandatory no-scrollbar"
       >
-        {files.length > 0 ? (
-          files.map((file, i) => {
-            const url = getBlobUrl(file);
-            const isVideo = isVideoBlob(file);
-            return (
-              <div
-                key={i}
-                className="flex-none w-full h-full flex items-center justify-center snap-start"
-              >
-                {isVideo ? (
-                  <video
-                    src={`${url}#t=0.1`}
-                    controls
-                    playsInline
-                    preload="metadata"
-                    className="w-full max-h-full object-contain bg-black"
-                  />
-                ) : (
-                  <img
-                    src={url}
-                    alt={post.t || 'Shared photo'}
-                    className="w-full max-h-full object-contain"
-                  />
-                )}
-              </div>
-            );
-          })
-        ) : post.pic ? (
-          <div className="flex-none w-full h-full flex items-center justify-center snap-start">
-            <img
-              src={post.pic}
-              alt={post.t || 'Shared photo'}
-              referrerPolicy="no-referrer"
-              className="w-full max-h-full object-contain"
-            />
+        {media.map((item, i) => (
+          <div
+            key={`${item.url.slice(0, 32)}-${i}`}
+            className="flex-none w-full h-full flex items-center justify-center snap-start"
+          >
+            {item.type === 'video' ? (
+              <video
+                src={`${item.url}#t=0.1`}
+                controls
+                playsInline
+                preload="metadata"
+                className="w-full max-h-full object-contain bg-black"
+              />
+            ) : (
+              <img
+                src={item.url}
+                alt={post.text || 'Shared photo'}
+                className="w-full max-h-full object-contain"
+              />
+            )}
           </div>
-        ) : null}
+        ))}
       </div>
 
-      {/* Toast confirmation */}
       {toast && (
         <div className="pointer-events-none fixed left-1/2 -translate-x-1/2 top-16 z-[70] bg-[#202124] border border-[#3d4147] text-[#e8e9eb] text-xs font-medium px-4 py-2 rounded-full shadow-lg whitespace-nowrap">
           {toast}
         </div>
       )}
 
-      {/* Bottom author, caption & action bar overlay */}
       <div className="shrink-0 bg-gradient-to-t from-black via-black/90 to-black/40 px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] space-y-2.5">
         <div className="flex items-center gap-2.5">
           <button
             type="button"
             onClick={() => {
               onClose();
-              onOpenProfile();
+              onOpenUser(post.authorId);
             }}
             className="shrink-0 rounded-full cursor-pointer"
           >
-            <Avatar name={authorName} src={avatarSrc} size="sm" />
+            <Avatar name={authorName} src={authorAvatar} size="sm" />
           </button>
           <div className="min-w-0">
             <button
               type="button"
               onClick={() => {
                 onClose();
-                onOpenProfile();
+                onOpenUser(post.authorId);
               }}
               className="block text-sm font-bold text-white hover:underline truncate cursor-pointer"
             >
               {authorName}
             </button>
-            <p className="text-[11px] text-white/70">{formatShortDate(post.at)}</p>
+            <p className="text-[11px] text-white/70">{formatShortDate(post.createdAtMs)}</p>
           </div>
         </div>
 
@@ -327,14 +338,14 @@ export function MediaViewer({
         <div className="flex items-center justify-between border-t border-white/15 pt-1.5">
           <button
             type="button"
-            onClick={() => onUpdatePost({ ...post, liked: !post.liked })}
+            onClick={onToggleLike}
             aria-label="Like"
             className={`flex items-center gap-1.5 min-h-[40px] px-2.5 rounded-lg text-sm font-medium cursor-pointer ${
-              post.liked ? 'text-[#6cc85a]' : 'text-white/90 hover:bg-white/10'
+              isLiked ? 'text-[#6cc85a]' : 'text-white/90 hover:bg-white/10'
             }`}
           >
-            <ThumbsUp className={`w-5 h-5 ${post.liked ? 'fill-[#6cc85a]/25' : ''}`} />
-            <span className="tabular-nums">{post.liked ? 1 : 0}</span>
+            <ThumbsUp className={`w-5 h-5 ${isLiked ? 'fill-[#6cc85a]/25' : ''}`} />
+            <span className="tabular-nums">{post.likesCount}</span>
           </button>
 
           <button
@@ -344,37 +355,32 @@ export function MediaViewer({
             className="flex items-center gap-1.5 min-h-[40px] px-2.5 rounded-lg text-sm font-medium text-white/90 hover:bg-white/10 cursor-pointer"
           >
             <MessageCircle className="w-5 h-5" />
-            <span className="tabular-nums">{comments.length}</span>
+            <span className="tabular-nums">{post.commentsCount}</span>
           </button>
 
           <button
             type="button"
-            onClick={handleShareExternal}
+            onClick={() => void handleShareExternal()}
             aria-label="Share"
             className="flex items-center gap-1.5 min-h-[40px] px-2.5 rounded-lg text-sm font-medium text-white/90 hover:bg-white/10 cursor-pointer"
           >
             <Share2 className="w-5 h-5" />
-            <span className="tabular-nums">{post.shares || 0}</span>
+            <span className="tabular-nums">{post.sharesCount}</span>
           </button>
 
           <button
             type="button"
-            onClick={() => {
-              const nextFav = !post.fav;
-              onUpdatePost({ ...post, fav: nextFav });
-              showToast(nextFav ? 'Added to favorites.' : 'Removed from favorites.');
-            }}
-            aria-label="Add to favorites"
+            onClick={onToggleSave}
+            aria-label="Save post"
             className={`flex items-center justify-center min-h-[40px] min-w-[40px] px-2 rounded-lg cursor-pointer ${
-              post.fav ? 'text-[#6cc85a]' : 'text-white/90 hover:bg-white/10'
+              isSaved ? 'text-[#6cc85a]' : 'text-white/90 hover:bg-white/10'
             }`}
           >
-            <Bookmark className={`w-5 h-5 ${post.fav ? 'fill-[#6cc85a]/25' : ''}`} />
+            <Bookmark className={`w-5 h-5 ${isSaved ? 'fill-[#6cc85a]/25' : ''}`} />
           </button>
         </div>
       </div>
 
-      {/* Comments drawer */}
       {commentsOpen && (
         <div className="fixed inset-x-0 bottom-0 z-[55] max-h-[60%] bg-[#202124] border-t border-[#34373c] rounded-t-2xl p-4 flex flex-col gap-3">
           <div className="flex items-center justify-between">
@@ -391,10 +397,10 @@ export function MediaViewer({
             {comments.length === 0 ? (
               <p className="text-xs text-[#9aa0a6]">No comments yet.</p>
             ) : (
-              comments.map((m, i) => (
-                <p key={i} className="bg-[#2a2c30] rounded-xl px-3 py-2 text-sm text-[#e8e9eb]">
-                  <strong className="mr-1.5">{m.n || userName}</strong>
-                  {m.t}
+              comments.map((m) => (
+                <p key={m.id} className="bg-[#2a2c30] rounded-xl px-3 py-2 text-sm text-[#e8e9eb]">
+                  <strong className="mr-1.5">{m.authorName}</strong>
+                  {m.text}
                 </p>
               ))
             )}
@@ -405,14 +411,14 @@ export function MediaViewer({
               value={commentText}
               onChange={(e) => setCommentText(e.target.value)}
               onKeyDown={(e) => {
-                if (e.key === 'Enter') handleSendComment();
+                if (e.key === 'Enter') void handleSendComment();
               }}
               placeholder="Write a comment"
               className="flex-1 min-w-0 h-10 px-3.5 rounded-lg bg-[#2a2c30] border border-[#3d4147] text-sm text-white placeholder:text-[#9aa0a6] focus:outline-none focus:border-[#6cc85a]"
             />
             <button
               type="button"
-              onClick={handleSendComment}
+              onClick={() => void handleSendComment()}
               className="h-10 px-4 rounded-lg bg-[#1c7c0f] hover:bg-[#229613] text-white text-sm font-semibold cursor-pointer"
             >
               Send
@@ -421,13 +427,12 @@ export function MediaViewer({
         </div>
       )}
 
-      {/* 3-dot Options bottom sheet */}
       {menuOpen && (
         <MediaMenuSheet
           isVideo={activeIsVideo}
-          onSaveToPhone={handleSaveToPhone}
-          onShareExternal={handleShareExternal}
-          onReport={handleReport}
+          onSaveToPhone={() => void handleSaveToPhone()}
+          onShareExternal={() => void handleShareExternal()}
+          onReport={() => void handleReport()}
           onClose={() => setMenuOpen(false)}
         />
       )}

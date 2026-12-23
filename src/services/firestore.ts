@@ -1,0 +1,969 @@
+import {
+  Timestamp,
+  collection,
+  deleteDoc,
+  doc,
+  getDoc,
+  increment,
+  limit,
+  onSnapshot,
+  orderBy,
+  query,
+  serverTimestamp,
+  setDoc,
+  updateDoc,
+  where,
+  writeBatch,
+  type Unsubscribe,
+} from 'firebase/firestore';
+import type { User } from 'firebase/auth';
+import { OperationType, db, handleFirestoreError } from '../lib/firebase';
+import type {
+  Bookmark,
+  CloudCall,
+  CloudComment,
+  CloudListing,
+  CloudMessage,
+  CloudPost,
+  Conversation,
+  Friendship,
+  MediaEntry,
+  PostKind,
+  PrivateUserInfo,
+  PublicProfile,
+  SdpPayload,
+} from '../types';
+import { LIMITS, clip, makeDocId, makePairId } from './validation';
+
+function tsToMs(val: unknown): number {
+  if (val instanceof Timestamp) return val.toMillis();
+  if (typeof val === 'number') return val;
+  return Date.now();
+}
+
+function mapProfile(data: Record<string, unknown>, id: string): PublicProfile {
+  return {
+    uid: String(data.uid || id),
+    displayName: String(data.displayName || 'Conect User'),
+    displayNameLower: String(data.displayNameLower || 'conect user'),
+    avatarUrl: typeof data.avatarUrl === 'string' ? data.avatarUrl : '',
+    coverUrl: typeof data.coverUrl === 'string' ? data.coverUrl : '',
+    bio: typeof data.bio === 'string' ? data.bio : '',
+    pinned: typeof data.pinned === 'string' ? data.pinned : '',
+    category: typeof data.category === 'string' ? data.category : '',
+    pageType:
+      data.pageType === 'Personal' || data.pageType === 'Business' || data.pageType === 'Creator'
+        ? data.pageType
+        : '',
+    city: typeof data.city === 'string' ? data.city : '',
+    hometown: typeof data.hometown === 'string' ? data.hometown : '',
+    work: typeof data.work === 'string' ? data.work : '',
+    school: typeof data.school === 'string' ? data.school : '',
+    university: typeof data.university === 'string' ? data.university : '',
+    hobbies: typeof data.hobbies === 'string' ? data.hobbies : '',
+    music: typeof data.music === 'string' ? data.music : '',
+    tv: typeof data.tv === 'string' ? data.tv : '',
+    films: typeof data.films === 'string' ? data.films : '',
+    games: typeof data.games === 'string' ? data.games : '',
+    sports: typeof data.sports === 'string' ? data.sports : '',
+    places: typeof data.places === 'string' ? data.places : '',
+    links: typeof data.links === 'string' ? data.links : '',
+    groups: typeof data.groups === 'string' ? data.groups : '',
+    offers: typeof data.offers === 'string' ? data.offers : '',
+    socialLinks: typeof data.socialLinks === 'string' ? data.socialLinks : '',
+    discoverable: Boolean(data.discoverable),
+    createdAtMs: tsToMs(data.createdAt),
+    updatedAtMs: tsToMs(data.updatedAt),
+  };
+}
+
+function mapPost(data: Record<string, unknown>, id: string): CloudPost {
+  const mediaRaw = Array.isArray(data.media) ? data.media : [];
+  const media: MediaEntry[] = mediaRaw
+    .filter(
+      (m): m is MediaEntry =>
+        Boolean(m) &&
+        typeof m === 'object' &&
+        typeof (m as MediaEntry).url === 'string' &&
+        ((m as MediaEntry).type === 'image' || (m as MediaEntry).type === 'video')
+    )
+    .map((m) => ({ url: m.url, type: m.type, name: m.name || 'media' }));
+
+  return {
+    id,
+    authorId: String(data.authorId || ''),
+    authorName: String(data.authorName || 'Conect User'),
+    authorAvatar: typeof data.authorAvatar === 'string' ? data.authorAvatar : '',
+    kind:
+      data.kind === 'story' || data.kind === 'highlight' || data.kind === 'reel'
+        ? data.kind
+        : 'post',
+    visibility: 'public',
+    text: typeof data.text === 'string' ? data.text : '',
+    media,
+    likesCount: typeof data.likesCount === 'number' ? data.likesCount : 0,
+    commentsCount: typeof data.commentsCount === 'number' ? data.commentsCount : 0,
+    sharesCount: typeof data.sharesCount === 'number' ? data.sharesCount : 0,
+    createdAtMs: tsToMs(data.createdAt),
+    updatedAtMs: tsToMs(data.updatedAt),
+  };
+}
+
+function mapListing(data: Record<string, unknown>, id: string): CloudListing {
+  return {
+    id,
+    sellerId: String(data.sellerId || ''),
+    sellerName: String(data.sellerName || 'Seller'),
+    sellerAvatar: typeof data.sellerAvatar === 'string' ? data.sellerAvatar : '',
+    title: String(data.title || 'Item'),
+    price: typeof data.price === 'number' ? data.price : 0,
+    category: String(data.category || 'Other'),
+    town: typeof data.town === 'string' ? data.town : '',
+    about: typeof data.about === 'string' ? data.about : '',
+    photoUrl: typeof data.photoUrl === 'string' ? data.photoUrl : '',
+    sold: Boolean(data.sold),
+    visibility: 'public',
+    clicksCount: typeof data.clicksCount === 'number' ? data.clicksCount : 0,
+    createdAtMs: tsToMs(data.createdAt),
+    updatedAtMs: tsToMs(data.updatedAt),
+  };
+}
+
+function mapCall(data: Record<string, unknown>, id: string): CloudCall {
+  const parts = Array.isArray(data.participants) ? data.participants : ['', ''];
+  return {
+    id,
+    participants: [String(parts[0] || ''), String(parts[1] || '')],
+    callerId: String(data.callerId || ''),
+    callerName: String(data.callerName || 'User'),
+    callerAvatar: typeof data.callerAvatar === 'string' ? data.callerAvatar : '',
+    calleeId: String(data.calleeId || ''),
+    calleeName: String(data.calleeName || 'User'),
+    calleeAvatar: typeof data.calleeAvatar === 'string' ? data.calleeAvatar : '',
+    video: Boolean(data.video),
+    status:
+      data.status === 'answered' || data.status === 'declined' || data.status === 'ended'
+        ? data.status
+        : 'ringing',
+    offer:
+      data.offer && typeof data.offer === 'object'
+        ? (data.offer as SdpPayload)
+        : undefined,
+    answer:
+      data.answer && typeof data.answer === 'object'
+        ? (data.answer as SdpPayload)
+        : undefined,
+    createdAtMs: tsToMs(data.createdAt),
+    updatedAtMs: tsToMs(data.updatedAt),
+  };
+}
+
+// ---------- Profiles & Private User Info ----------
+export async function ensureUserProfile(user: User): Promise<PublicProfile> {
+  const path = `profiles/${user.uid}`;
+  try {
+    const profileRef = doc(db, 'profiles', user.uid);
+    const snap = await getDoc(profileRef);
+    const cleanName = clip(
+      (user.displayName || user.email?.split('@')[0] || 'Conect User').trim(),
+      LIMITS.displayName
+    );
+    const safeAvatar =
+      user.photoURL && user.photoURL.length <= LIMITS.mediaUrl ? user.photoURL : '';
+
+    if (!snap.exists()) {
+      await setDoc(profileRef, {
+        uid: user.uid,
+        displayName: cleanName,
+        displayNameLower: cleanName.toLowerCase(),
+        avatarUrl: safeAvatar,
+        discoverable: true,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+
+    const privateRef = doc(db, 'users', user.uid, 'private', 'info');
+    const privSnap = await getDoc(privateRef);
+    if (!privSnap.exists()) {
+      await setDoc(privateRef, {
+        ownerId: user.uid,
+        email: clip(user.email || '', LIMITS.email),
+        updatedAt: serverTimestamp(),
+      });
+    }
+
+    const fresh = await getDoc(profileRef);
+    return mapProfile((fresh.data() || {}) as Record<string, unknown>, user.uid);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, path);
+  }
+}
+
+export async function getPrivateUserInfo(uid: string): Promise<PrivateUserInfo | null> {
+  const path = `users/${uid}/private/info`;
+  try {
+    const snap = await getDoc(doc(db, 'users', uid, 'private', 'info'));
+    if (!snap.exists()) return null;
+    const d = snap.data() as Record<string, unknown>;
+    return {
+      ownerId: uid,
+      email: typeof d.email === 'string' ? d.email : '',
+      phone: typeof d.phone === 'string' ? d.phone : '',
+      birthday: typeof d.birthday === 'string' ? d.birthday : '',
+      relationship: typeof d.relationship === 'string' ? d.relationship : '',
+      family: typeof d.family === 'string' ? d.family : '',
+      gender: typeof d.gender === 'string' ? d.gender : '',
+      languages: typeof d.languages === 'string' ? d.languages : '',
+      mediaKit: typeof d.mediaKit === 'string' ? d.mediaKit : '',
+      updatedAtMs: tsToMs(d.updatedAt),
+    };
+  } catch (err) {
+    handleFirestoreError(err, OperationType.GET, path);
+  }
+}
+
+export async function updatePublicProfile(
+  uid: string,
+  patch: Partial<
+    Pick<
+      PublicProfile,
+      | 'displayName'
+      | 'avatarUrl'
+      | 'coverUrl'
+      | 'bio'
+      | 'pinned'
+      | 'category'
+      | 'pageType'
+      | 'city'
+      | 'hometown'
+      | 'work'
+      | 'school'
+      | 'university'
+      | 'hobbies'
+      | 'music'
+      | 'tv'
+      | 'films'
+      | 'games'
+      | 'sports'
+      | 'places'
+      | 'links'
+      | 'groups'
+      | 'offers'
+      | 'socialLinks'
+    >
+  >
+): Promise<void> {
+  const path = `profiles/${uid}`;
+  const clean: Record<string, unknown> = { updatedAt: serverTimestamp() };
+  if (patch.displayName !== undefined) {
+    const name = clip(patch.displayName.trim() || 'Conect User', LIMITS.displayName);
+    clean.displayName = name;
+    clean.displayNameLower = name.toLowerCase();
+  }
+  if (patch.avatarUrl !== undefined) clean.avatarUrl = clip(patch.avatarUrl, LIMITS.mediaUrl);
+  if (patch.coverUrl !== undefined) clean.coverUrl = clip(patch.coverUrl, LIMITS.mediaUrl);
+  if (patch.bio !== undefined) clean.bio = clip(patch.bio, LIMITS.bio);
+  if (patch.pinned !== undefined) clean.pinned = clip(patch.pinned, LIMITS.pinned);
+  if (patch.category !== undefined) clean.category = clip(patch.category, LIMITS.category);
+  if (patch.pageType !== undefined) clean.pageType = patch.pageType;
+  if (patch.city !== undefined) clean.city = clip(patch.city, LIMITS.city);
+  if (patch.hometown !== undefined) clean.hometown = clip(patch.hometown, LIMITS.city);
+  if (patch.work !== undefined) clean.work = clip(patch.work, LIMITS.work);
+  if (patch.school !== undefined) clean.school = clip(patch.school, LIMITS.school);
+  if (patch.university !== undefined) clean.university = clip(patch.university, LIMITS.school);
+  if (patch.hobbies !== undefined) clean.hobbies = clip(patch.hobbies, LIMITS.shortField);
+  if (patch.music !== undefined) clean.music = clip(patch.music, LIMITS.shortField);
+  if (patch.tv !== undefined) clean.tv = clip(patch.tv, LIMITS.shortField);
+  if (patch.films !== undefined) clean.films = clip(patch.films, LIMITS.shortField);
+  if (patch.games !== undefined) clean.games = clip(patch.games, LIMITS.shortField);
+  if (patch.sports !== undefined) clean.sports = clip(patch.sports, LIMITS.shortField);
+  if (patch.places !== undefined) clean.places = clip(patch.places, LIMITS.shortField);
+  if (patch.links !== undefined) clean.links = clip(patch.links, LIMITS.links);
+  if (patch.groups !== undefined) clean.groups = clip(patch.groups, LIMITS.shortField);
+  if (patch.offers !== undefined) clean.offers = clip(patch.offers, LIMITS.links);
+  if (patch.socialLinks !== undefined) clean.socialLinks = clip(patch.socialLinks, LIMITS.shortField);
+
+  try {
+    await updateDoc(doc(db, 'profiles', uid), clean);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, path);
+  }
+}
+
+export async function updatePrivateUserInfo(
+  uid: string,
+  patch: Partial<
+    Pick<
+      PrivateUserInfo,
+      'email' | 'phone' | 'birthday' | 'relationship' | 'family' | 'gender' | 'languages' | 'mediaKit'
+    >
+  >
+): Promise<void> {
+  const path = `users/${uid}/private/info`;
+  const clean: Record<string, unknown> = { updatedAt: serverTimestamp() };
+  if (patch.email !== undefined) clean.email = clip(patch.email, LIMITS.email);
+  if (patch.phone !== undefined) clean.phone = clip(patch.phone, LIMITS.phone);
+  if (patch.birthday !== undefined) clean.birthday = clip(patch.birthday, LIMITS.birthday);
+  if (patch.relationship !== undefined) clean.relationship = clip(patch.relationship, LIMITS.relationship);
+  if (patch.family !== undefined) clean.family = clip(patch.family, LIMITS.family);
+  if (patch.gender !== undefined) clean.gender = clip(patch.gender, LIMITS.gender);
+  if (patch.languages !== undefined) clean.languages = clip(patch.languages, LIMITS.languages);
+  if (patch.mediaKit !== undefined) clean.mediaKit = clip(patch.mediaKit, LIMITS.mediaKit);
+
+  try {
+    await updateDoc(doc(db, 'users', uid, 'private', 'info'), clean);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, path);
+  }
+}
+
+export function subscribeProfiles(cb: (profiles: PublicProfile[]) => void): Unsubscribe {
+  const path = 'profiles';
+  const q = query(collection(db, path), where('discoverable', '==', true), limit(100));
+  return onSnapshot(
+    q,
+    (snap) => {
+      const list = snap.docs
+        .map((d) => mapProfile(d.data() as Record<string, unknown>, d.id))
+        .sort((a, b) => a.displayNameLower.localeCompare(b.displayNameLower));
+      cb(list);
+    },
+    (err) => handleFirestoreError(err, OperationType.LIST, path)
+  );
+}
+
+// ---------- Bookmarks ----------
+export function subscribeBookmarks(uid: string, cb: (bookmarks: Bookmark[]) => void): Unsubscribe {
+  const path = `users/${uid}/bookmarks`;
+  const q = query(collection(db, path), where('ownerId', '==', uid), limit(200));
+  return onSnapshot(
+    q,
+    (snap) => {
+      const list = snap.docs.map((d) => {
+        const data = d.data() as Record<string, unknown>;
+        return {
+          id: d.id,
+          ownerId: uid,
+          kind:
+            data.kind === 'reel' || data.kind === 'listing' ? data.kind : 'post',
+          targetId: String(data.targetId || ''),
+          createdAtMs: tsToMs(data.createdAt),
+        } as Bookmark;
+      });
+      cb(list);
+    },
+    (err) => handleFirestoreError(err, OperationType.LIST, path)
+  );
+}
+
+export async function toggleBookmark(
+  uid: string,
+  kind: 'post' | 'reel' | 'listing',
+  targetId: string,
+  isSaved: boolean
+): Promise<void> {
+  const bookmarkId = `${kind}_${targetId}`;
+  const path = `users/${uid}/bookmarks/${bookmarkId}`;
+  const ref = doc(db, 'users', uid, 'bookmarks', bookmarkId);
+  try {
+    if (isSaved) {
+      await deleteDoc(ref);
+    } else {
+      await setDoc(ref, {
+        ownerId: uid,
+        kind,
+        targetId,
+        createdAt: serverTimestamp(),
+      });
+    }
+  } catch (err) {
+    handleFirestoreError(err, isSaved ? OperationType.DELETE : OperationType.CREATE, path);
+  }
+}
+
+// ---------- Friendships ----------
+export function subscribeFriendships(uid: string, cb: (items: Friendship[]) => void): Unsubscribe {
+  const path = 'friendships';
+  const q = query(collection(db, path), where('participants', 'array-contains', uid), limit(200));
+  return onSnapshot(
+    q,
+    (snap) => {
+      const list: Friendship[] = snap.docs.map((d) => {
+        const data = d.data() as Record<string, unknown>;
+        const parts = Array.isArray(data.participants) ? data.participants : ['', ''];
+        return {
+          id: d.id,
+          participants: [String(parts[0] || ''), String(parts[1] || '')],
+          requesterId: String(data.requesterId || ''),
+          recipientId: String(data.recipientId || ''),
+          status: data.status === 'accepted' ? 'accepted' : 'pending',
+          createdAtMs: tsToMs(data.createdAt),
+          updatedAtMs: tsToMs(data.updatedAt),
+        };
+      });
+      cb(list);
+    },
+    (err) => handleFirestoreError(err, OperationType.LIST, path)
+  );
+}
+
+export async function sendFriendRequest(myUid: string, targetUid: string): Promise<void> {
+  const { id, participants } = makePairId(myUid, targetUid);
+  const path = `friendships/${id}`;
+  try {
+    await setDoc(doc(db, 'friendships', id), {
+      participants,
+      requesterId: myUid,
+      recipientId: targetUid,
+      status: 'pending',
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, path);
+  }
+}
+
+export async function acceptFriendRequest(pairId: string): Promise<void> {
+  const path = `friendships/${pairId}`;
+  try {
+    await updateDoc(doc(db, 'friendships', pairId), {
+      status: 'accepted',
+      updatedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, path);
+  }
+}
+
+export async function removeFriendship(pairId: string): Promise<void> {
+  const path = `friendships/${pairId}`;
+  try {
+    await deleteDoc(doc(db, 'friendships', pairId));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, path);
+  }
+}
+
+// ---------- Posts, Stories, Highlights, and Reels ----------
+export function subscribePosts(cb: (posts: CloudPost[]) => void): Unsubscribe {
+  const path = 'posts';
+  const q = query(collection(db, path), where('visibility', '==', 'public'), limit(120));
+  return onSnapshot(
+    q,
+    (snap) => {
+      const list = snap.docs
+        .map((d) => mapPost(d.data() as Record<string, unknown>, d.id))
+        .sort((a, b) => b.createdAtMs - a.createdAtMs);
+      cb(list);
+    },
+    (err) => handleFirestoreError(err, OperationType.LIST, path)
+  );
+}
+
+export async function createCloudPost(params: {
+  author: PublicProfile;
+  kind: PostKind;
+  text: string;
+  media: MediaEntry[];
+}): Promise<string> {
+  const postId = makeDocId('post');
+  const path = `posts/${postId}`;
+  try {
+    await setDoc(doc(db, 'posts', postId), {
+      authorId: params.author.uid,
+      authorName: clip(params.author.displayName, LIMITS.displayName),
+      authorAvatar: clip(params.author.avatarUrl || '', LIMITS.mediaUrl),
+      kind: params.kind,
+      visibility: 'public',
+      text: clip(params.text, LIMITS.postText),
+      media: params.media.slice(0, LIMITS.mediaCount).map((m) => ({
+        url: clip(m.url, LIMITS.mediaUrl),
+        type: m.type,
+        name: clip(m.name || 'media', LIMITS.mediaName),
+      })),
+      likesCount: 0,
+      commentsCount: 0,
+      sharesCount: 0,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    return postId;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, path);
+  }
+}
+
+export async function deleteCloudPost(postId: string): Promise<void> {
+  const path = `posts/${postId}`;
+  try {
+    await deleteDoc(doc(db, 'posts', postId));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, path);
+  }
+}
+
+export async function isPostLikedByUser(postId: string, uid: string): Promise<boolean> {
+  const path = `posts/${postId}/likes/${uid}`;
+  try {
+    const snap = await getDoc(doc(db, 'posts', postId, 'likes', uid));
+    return snap.exists();
+  } catch (err) {
+    handleFirestoreError(err, OperationType.GET, path);
+  }
+}
+
+export async function togglePostLike(
+  postId: string,
+  uid: string,
+  currentlyLiked: boolean
+): Promise<void> {
+  const path = `posts/${postId}/likes/${uid}`;
+  try {
+    const batch = writeBatch(db);
+    const likeRef = doc(db, 'posts', postId, 'likes', uid);
+    const postRef = doc(db, 'posts', postId);
+    if (currentlyLiked) {
+      batch.delete(likeRef);
+      batch.update(postRef, {
+        likesCount: increment(-1),
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      batch.set(likeRef, {
+        userId: uid,
+        createdAt: serverTimestamp(),
+      });
+      batch.update(postRef, {
+        likesCount: increment(1),
+        updatedAt: serverTimestamp(),
+      });
+    }
+    await batch.commit();
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, path);
+  }
+}
+
+export function subscribePostComments(
+  postId: string,
+  cb: (comments: CloudComment[]) => void
+): Unsubscribe {
+  const path = `posts/${postId}/comments`;
+  const q = query(collection(db, path), orderBy('createdAt', 'asc'), limit(100));
+  return onSnapshot(
+    q,
+    (snap) => {
+      const list: CloudComment[] = snap.docs.map((d) => {
+        const data = d.data() as Record<string, unknown>;
+        return {
+          id: d.id,
+          authorId: String(data.authorId || ''),
+          authorName: String(data.authorName || 'User'),
+          authorAvatar: typeof data.authorAvatar === 'string' ? data.authorAvatar : '',
+          text: String(data.text || ''),
+          createdAtMs: tsToMs(data.createdAt),
+        };
+      });
+      cb(list);
+    },
+    (err) => handleFirestoreError(err, OperationType.LIST, path)
+  );
+}
+
+export async function addPostComment(
+  postId: string,
+  author: PublicProfile,
+  text: string
+): Promise<void> {
+  const commentId = makeDocId('cmt');
+  const path = `posts/${postId}/comments/${commentId}`;
+  try {
+    const batch = writeBatch(db);
+    batch.set(doc(db, 'posts', postId, 'comments', commentId), {
+      authorId: author.uid,
+      authorName: clip(author.displayName, LIMITS.displayName),
+      authorAvatar: clip(author.avatarUrl || '', LIMITS.mediaUrl),
+      text: clip(text.trim(), LIMITS.commentText),
+      createdAt: serverTimestamp(),
+    });
+    batch.update(doc(db, 'posts', postId), {
+      commentsCount: increment(1),
+      updatedAt: serverTimestamp(),
+    });
+    await batch.commit();
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, path);
+  }
+}
+
+export async function incrementPostShare(postId: string): Promise<void> {
+  const path = `posts/${postId}`;
+  try {
+    await updateDoc(doc(db, 'posts', postId), {
+      sharesCount: increment(1),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, path);
+  }
+}
+
+// ---------- Shared Marketplace Listings ----------
+export function subscribeListings(cb: (listings: CloudListing[]) => void): Unsubscribe {
+  const path = 'listings';
+  const q = query(collection(db, path), where('visibility', '==', 'public'), limit(120));
+  return onSnapshot(
+    q,
+    (snap) => {
+      const list = snap.docs
+        .map((d) => mapListing(d.data() as Record<string, unknown>, d.id))
+        .sort((a, b) => b.createdAtMs - a.createdAtMs);
+      cb(list);
+    },
+    (err) => handleFirestoreError(err, OperationType.LIST, path)
+  );
+}
+
+export async function createCloudListing(params: {
+  seller: PublicProfile;
+  title: string;
+  price: number;
+  category: string;
+  town: string;
+  about: string;
+  photoUrl: string;
+}): Promise<string> {
+  const id = makeDocId('item');
+  const path = `listings/${id}`;
+  try {
+    await setDoc(doc(db, 'listings', id), {
+      sellerId: params.seller.uid,
+      sellerName: clip(params.seller.displayName, LIMITS.displayName),
+      sellerAvatar: clip(params.seller.avatarUrl || '', LIMITS.mediaUrl),
+      title: clip(params.title.trim(), LIMITS.listingTitle),
+      price: Math.min(LIMITS.listingMaxPrice, Math.max(0, Math.round(params.price * 100) / 100)),
+      category: clip(params.category.trim(), LIMITS.listingCategory),
+      town: clip(params.town.trim(), LIMITS.listingTown),
+      about: clip(params.about.trim(), LIMITS.listingAbout),
+      photoUrl: clip(params.photoUrl || '', LIMITS.mediaUrl),
+      sold: false,
+      visibility: 'public',
+      clicksCount: 0,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    return id;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, path);
+  }
+}
+
+export async function toggleListingSold(listingId: string, sold: boolean): Promise<void> {
+  const path = `listings/${listingId}`;
+  try {
+    await updateDoc(doc(db, 'listings', listingId), {
+      sold,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, path);
+  }
+}
+
+export async function incrementListingClick(listingId: string): Promise<void> {
+  const path = `listings/${listingId}`;
+  try {
+    await updateDoc(doc(db, 'listings', listingId), {
+      clicksCount: increment(1),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteCloudListing(listingId: string): Promise<void> {
+  const path = `listings/${listingId}`;
+  try {
+    await deleteDoc(doc(db, 'listings', listingId));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, path);
+  }
+}
+
+// ---------- Private 1-on-1 Chat ----------
+export function subscribeConversations(
+  uid: string,
+  cb: (conversations: Conversation[]) => void
+): Unsubscribe {
+  const path = 'conversations';
+  const q = query(collection(db, path), where('participants', 'array-contains', uid), limit(60));
+  return onSnapshot(
+    q,
+    (snap) => {
+      const list: Conversation[] = snap.docs
+        .map((d) => {
+          const data = d.data() as Record<string, unknown>;
+          const parts = Array.isArray(data.participants) ? data.participants : ['', ''];
+          return {
+            id: d.id,
+            participants: [String(parts[0] || ''), String(parts[1] || '')] as [string, string],
+            lastMessage: String(data.lastMessage || ''),
+            lastSenderId: String(data.lastSenderId || ''),
+            lastMessageAtMs: tsToMs(data.lastMessageAt),
+            createdAtMs: tsToMs(data.createdAt),
+            updatedAtMs: tsToMs(data.updatedAt),
+          };
+        })
+        .sort((a, b) => b.lastMessageAtMs - a.lastMessageAtMs);
+      cb(list);
+    },
+    (err) => handleFirestoreError(err, OperationType.LIST, path)
+  );
+}
+
+export function subscribeMessages(
+  conversationId: string,
+  cb: (messages: CloudMessage[]) => void
+): Unsubscribe {
+  const path = `conversations/${conversationId}/messages`;
+  const q = query(collection(db, path), orderBy('createdAt', 'asc'), limit(150));
+  return onSnapshot(
+    q,
+    (snap) => {
+      const list: CloudMessage[] = snap.docs.map((d) => {
+        const data = d.data() as Record<string, unknown>;
+        return {
+          id: d.id,
+          senderId: String(data.senderId || ''),
+          text: String(data.text || ''),
+          createdAtMs: tsToMs(data.createdAt),
+        };
+      });
+      cb(list);
+    },
+    (err) => handleFirestoreError(err, OperationType.LIST, path)
+  );
+}
+
+export async function sendChatMessage(
+  myUid: string,
+  peerUid: string,
+  text: string
+): Promise<string> {
+  const cleanText = clip(text.trim(), LIMITS.messageText);
+  if (!cleanText) return '';
+  const { id: convId, participants } = makePairId(myUid, peerUid);
+  const convRef = doc(db, 'conversations', convId);
+  const msgId = makeDocId('msg');
+  const msgRef = doc(db, 'conversations', convId, 'messages', msgId);
+  try {
+    const existingSnap = await getDoc(convRef);
+    const batch = writeBatch(db);
+    if (existingSnap.exists()) {
+      batch.update(convRef, {
+        lastMessage: cleanText,
+        lastSenderId: myUid,
+        lastMessageAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      batch.set(convRef, {
+        participants,
+        lastMessage: cleanText,
+        lastSenderId: myUid,
+        lastMessageAt: serverTimestamp(),
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+    batch.set(msgRef, {
+      senderId: myUid,
+      text: cleanText,
+      createdAt: serverTimestamp(),
+    });
+    await batch.commit();
+    return convId;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `conversations/${convId}`);
+  }
+}
+
+// ---------- WebRTC Call Signaling ----------
+export function subscribeCalls(uid: string, cb: (calls: CloudCall[]) => void): Unsubscribe {
+  const path = 'calls';
+  const q = query(collection(db, path), where('participants', 'array-contains', uid), limit(50));
+  return onSnapshot(
+    q,
+    (snap) => {
+      const list = snap.docs
+        .map((d) => mapCall(d.data() as Record<string, unknown>, d.id))
+        .sort((a, b) => b.createdAtMs - a.createdAtMs);
+      cb(list);
+    },
+    (err) => handleFirestoreError(err, OperationType.LIST, path)
+  );
+}
+
+export async function createCallSession(params: {
+  caller: PublicProfile;
+  callee: PublicProfile;
+  video: boolean;
+}): Promise<string> {
+  const callId = makeDocId('call');
+  const { participants } = makePairId(params.caller.uid, params.callee.uid);
+  const path = `calls/${callId}`;
+  try {
+    await setDoc(doc(db, 'calls', callId), {
+      participants,
+      callerId: params.caller.uid,
+      callerName: clip(params.caller.displayName, LIMITS.displayName),
+      callerAvatar: clip(params.caller.avatarUrl || '', LIMITS.mediaUrl),
+      calleeId: params.callee.uid,
+      calleeName: clip(params.callee.displayName, LIMITS.displayName),
+      calleeAvatar: clip(params.callee.avatarUrl || '', LIMITS.mediaUrl),
+      video: params.video,
+      status: 'ringing',
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    return callId;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, path);
+  }
+}
+
+export async function attachCallOffer(callId: string, offer: SdpPayload): Promise<void> {
+  const path = `calls/${callId}`;
+  try {
+    await updateDoc(doc(db, 'calls', callId), {
+      offer: { type: 'offer', sdp: clip(offer.sdp, LIMITS.sdp) },
+      updatedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, path);
+  }
+}
+
+export async function answerCallSession(callId: string, answer: SdpPayload): Promise<void> {
+  const path = `calls/${callId}`;
+  try {
+    await updateDoc(doc(db, 'calls', callId), {
+      status: 'answered',
+      answer: { type: 'answer', sdp: clip(answer.sdp, LIMITS.sdp) },
+      updatedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, path);
+  }
+}
+
+export async function updateCallStatus(
+  callId: string,
+  status: 'declined' | 'ended'
+): Promise<void> {
+  const path = `calls/${callId}`;
+  try {
+    await updateDoc(doc(db, 'calls', callId), {
+      status,
+      updatedAt: serverTimestamp(),
+    });
+  } catch {
+    // Call may already be ended/declined (terminal state locked in rules)
+  }
+}
+
+export async function sendIceCandidate(
+  callId: string,
+  senderId: string,
+  candidate: RTCIceCandidateInit
+): Promise<void> {
+  if (!candidate.candidate) return;
+  const candId = makeDocId('ice');
+  const path = `calls/${callId}/candidates/${candId}`;
+  try {
+    const payload: Record<string, unknown> = {
+      senderId,
+      candidate: clip(candidate.candidate, LIMITS.candidate),
+      createdAt: serverTimestamp(),
+    };
+    if (typeof candidate.sdpMid === 'string') {
+      payload.sdpMid = clip(candidate.sdpMid, 100);
+    }
+    if (typeof candidate.sdpMLineIndex === 'number') {
+      payload.sdpMLineIndex = Math.round(candidate.sdpMLineIndex);
+    }
+    await setDoc(doc(db, 'calls', callId, 'candidates', candId), payload);
+  } catch {
+    // Ignore late ICE candidates after call ends
+  }
+}
+
+export function subscribeCallDoc(callId: string, cb: (call: CloudCall | null) => void): Unsubscribe {
+  const path = `calls/${callId}`;
+  return onSnapshot(
+    doc(db, 'calls', callId),
+    (snap) => {
+      if (!snap.exists()) {
+        cb(null);
+        return;
+      }
+      cb(mapCall(snap.data() as Record<string, unknown>, snap.id));
+    },
+    (err) => handleFirestoreError(err, OperationType.GET, path)
+  );
+}
+
+export function subscribeIceCandidates(
+  callId: string,
+  cb: (cand: { id: string; senderId: string; init: RTCIceCandidateInit }) => void
+): Unsubscribe {
+  const path = `calls/${callId}/candidates`;
+  const q = query(collection(db, path), limit(100));
+  const seen = new Set<string>();
+  return onSnapshot(
+    q,
+    (snap) => {
+      snap.docChanges().forEach((change) => {
+        if (change.type !== 'added' || seen.has(change.doc.id)) return;
+        seen.add(change.doc.id);
+        const d = change.doc.data() as Record<string, unknown>;
+        cb({
+          id: change.doc.id,
+          senderId: String(d.senderId || ''),
+          init: {
+            candidate: String(d.candidate || ''),
+            sdpMid: typeof d.sdpMid === 'string' ? d.sdpMid : undefined,
+            sdpMLineIndex:
+              typeof d.sdpMLineIndex === 'number' ? d.sdpMLineIndex : undefined,
+          },
+        });
+      });
+    },
+    (err) => handleFirestoreError(err, OperationType.LIST, path)
+  );
+}
+
+// ---------- Write-Only Reports ----------
+export async function submitContentReport(
+  reporterId: string,
+  targetType: 'post' | 'reel' | 'story' | 'listing' | 'user',
+  targetId: string,
+  reason: string
+): Promise<void> {
+  const reportId = makeDocId('rpt');
+  const path = `reports/${reportId}`;
+  try {
+    await setDoc(doc(db, 'reports', reportId), {
+      reporterId,
+      targetType,
+      targetId,
+      reason: clip(reason.trim() || 'User reported content', LIMITS.reportReason),
+      createdAt: serverTimestamp(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, path);
+  }
+}

@@ -2,90 +2,106 @@ import React, { useState } from 'react';
 import {
   ArrowLeft,
   Bookmark,
+  Loader2,
   MessageCircle,
   Plus,
   Search,
   Star,
   Store,
   Tag,
+  Trash2,
 } from 'lucide-react';
-import type { MarketView as MarketViewMode, PostItem } from '../types';
-import { ALL_CATEGORIES, SAMPLE_PRODUCTS, TOP_CATEGORIES } from '../data/constants';
-import { getItemKey, resizeImageToDataUrl } from '../utils/storage';
+import type { CloudListing, MarketViewMode, PublicProfile } from '../types';
+import { ALL_CATEGORIES, TOP_CATEGORIES } from '../data/constants';
+import {
+  createCloudListing,
+  deleteCloudListing,
+  incrementListingClick,
+  toggleBookmark,
+  toggleListingSold,
+} from '../services/firestore';
+import { uploadMediaFile } from '../services/media';
+import { getFriendlyError } from '../lib/firebase';
+import { Avatar } from './Avatar';
 import { CategoryIcon } from './IconMap';
 
 interface MarketViewProps {
-  posts: PostItem[];
-  savedKeys: string[];
-  onToggleSave: (key: string) => void;
-  onAddPost: (post: PostItem) => Promise<boolean>;
-  onUpdatePost: (post: PostItem) => Promise<boolean>;
-  onMessageSeller: (productTitle: string) => void;
+  me: PublicProfile;
+  profilesMap: Record<string, PublicProfile>;
+  listings: CloudListing[];
+  savedListingIds: Set<string>;
+  onMessageSeller: (sellerUid: string, productTitle: string) => void;
+  onOpenUser: (uid: string) => void;
   onComingSoon: (name: string) => void;
 }
 
-function ProductThumb({ product }: { product: PostItem }) {
-  if (product.photo) {
+function ProductThumb({ product }: { product: CloudListing }) {
+  if (product.photoUrl) {
     return (
       <img
-        src={product.photo}
-        alt={product.title || 'Product'}
+        src={product.photoUrl}
+        alt={product.title}
         className="w-full aspect-square object-cover bg-[#2a2c30]"
       />
     );
   }
+  const cat = ALL_CATEGORIES.find((c) => c.name === product.category);
   return (
     <div className="w-full aspect-square bg-[#2a2c30] flex items-center justify-center text-[#9fe08f]">
-      <CategoryIcon iconKey={product.iconKey || 'package'} className="w-14 h-14" strokeWidth={1.5} />
+      <CategoryIcon iconKey={cat?.iconKey || 'package'} className="w-14 h-14" strokeWidth={1.5} />
     </div>
   );
 }
 
 export function MarketView({
-  posts,
-  savedKeys,
-  onToggleSave,
-  onAddPost,
-  onUpdatePost,
+  me,
+  profilesMap,
+  listings,
+  savedListingIds,
   onMessageSeller,
+  onOpenUser,
   onComingSoon,
 }: MarketViewProps) {
   const [mview, setMview] = useState<MarketViewMode>('Explore');
   const [selectedCategory, setSelectedCategory] = useState('');
   const [search, setSearch] = useState('');
-  const [activeProduct, setActiveProduct] = useState<PostItem | null>(null);
+  const [activeProductId, setActiveProductId] = useState<string | null>(null);
 
   // Create listing form state
-  const [photo, setPhoto] = useState('');
+  const [photoUrl, setPhotoUrl] = useState('');
+  const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const [title, setTitle] = useState('');
   const [category, setCategory] = useState('');
   const [price, setPrice] = useState('');
   const [town, setTown] = useState('');
   const [about, setAbout] = useState('');
+  const [submitting, setSubmitting] = useState(false);
   const [formMsg, setFormMsg] = useState('');
 
-  const listings = posts.filter((p) => p.listing);
+  const myListings = listings.filter((p) => p.sellerId === me.uid);
+  const activeProduct = activeProductId
+    ? listings.find((l) => l.id === activeProductId) || null
+    : null;
 
-  const openProduct = (item: PostItem) => {
-    if (!item.sample) {
-      const updated = { ...item, clicks: (item.clicks || 0) + 1 };
-      onUpdatePost(updated);
-      setActiveProduct(updated);
-    } else {
-      setActiveProduct(item);
+  const openProduct = (item: CloudListing) => {
+    setActiveProductId(item.id);
+    if (item.sellerId !== me.uid) {
+      void incrementListingClick(item.id);
     }
   };
 
   if (activeProduct) {
-    const key = getItemKey(activeProduct);
-    const saved = savedKeys.includes(key);
-    const priceVal = activeProduct.price ?? 0;
+    const saved = savedListingIds.has(activeProduct.id);
+    const isMine = activeProduct.sellerId === me.uid;
+    const sellerProfile = profilesMap[activeProduct.sellerId];
+    const sellerName = sellerProfile?.displayName || activeProduct.sellerName;
+    const sellerAvatar = sellerProfile?.avatarUrl || activeProduct.sellerAvatar;
 
     return (
       <div className="space-y-3.5">
         <button
           type="button"
-          onClick={() => setActiveProduct(null)}
+          onClick={() => setActiveProductId(null)}
           className="inline-flex items-center gap-1.5 h-10 px-4 rounded-xl bg-[#2a2c30] hover:bg-[#34373c] text-sm font-medium text-[#e8e9eb] cursor-pointer"
         >
           <ArrowLeft className="w-4 h-4" />
@@ -98,44 +114,69 @@ export function MarketView({
             <div>
               <h2 className="text-xl font-bold text-[#e8e9eb]">{activeProduct.title}</h2>
               <p className="text-2xl font-extrabold text-[#9fe08f] tabular-nums mt-1">
-                ${priceVal.toFixed(2)}
+                {activeProduct.price === 0 ? 'Free' : `$${activeProduct.price.toFixed(2)}`}
               </p>
               <p className="text-xs text-[#9aa0a6] mt-1">
-                {[activeProduct.category, activeProduct.town].filter(Boolean).join(' · ')}
+                {[activeProduct.category, activeProduct.town, activeProduct.sold ? 'Sold' : 'Available']
+                  .filter(Boolean)
+                  .join(' · ')}
               </p>
             </div>
 
-            <p className="text-sm text-[#d0d3d8] leading-relaxed">
-              {activeProduct.about || (activeProduct.sample ? 'Sample product for testing.' : '')}
-            </p>
+            <button
+              type="button"
+              onClick={() => onOpenUser(activeProduct.sellerId)}
+              className="flex items-center gap-2.5 p-2 -mx-2 rounded-xl hover:bg-[#2a2c30] transition-colors w-full text-left cursor-pointer"
+            >
+              <Avatar name={sellerName} src={sellerAvatar} size="sm" />
+              <div className="min-w-0">
+                <p className="text-sm font-semibold text-[#e8e9eb] truncate">{sellerName}</p>
+                <p className="text-xs text-[#9aa0a6]">Seller profile</p>
+              </div>
+            </button>
+
+            {activeProduct.about && (
+              <p className="text-sm text-[#d0d3d8] leading-relaxed whitespace-pre-wrap break-words">
+                {activeProduct.about}
+              </p>
+            )}
 
             <div className="space-y-2 pt-2">
-              {activeProduct.sample ? (
+              {!isMine ? (
                 <button
                   type="button"
-                  onClick={() => onMessageSeller(activeProduct.title || 'item')}
+                  onClick={() => onMessageSeller(activeProduct.sellerId, activeProduct.title)}
                   className="w-full h-11 rounded-xl bg-[#1c7c0f] hover:bg-[#229613] text-white text-sm font-semibold inline-flex items-center justify-center gap-2 cursor-pointer"
                 >
                   <MessageCircle className="w-4 h-4" />
                   Message seller
                 </button>
               ) : (
-                <button
-                  type="button"
-                  onClick={async () => {
-                    const updated = { ...activeProduct, sold: !activeProduct.sold };
-                    await onUpdatePost(updated);
-                    setActiveProduct(updated);
-                  }}
-                  className="w-full h-11 rounded-xl bg-[#1c7c0f] hover:bg-[#229613] text-white text-sm font-semibold cursor-pointer"
-                >
-                  {activeProduct.sold ? 'Mark as available' : 'Mark as sold'}
-                </button>
+                <>
+                  <button
+                    type="button"
+                    onClick={() => void toggleListingSold(activeProduct.id, !activeProduct.sold)}
+                    className="w-full h-11 rounded-xl bg-[#1c7c0f] hover:bg-[#229613] text-white text-sm font-semibold cursor-pointer"
+                  >
+                    {activeProduct.sold ? 'Mark as available' : 'Mark as sold'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      await deleteCloudListing(activeProduct.id);
+                      setActiveProductId(null);
+                    }}
+                    className="w-full h-11 rounded-xl bg-[#3a1f1f] hover:bg-[#522727] text-[#ffb4ab] text-sm font-semibold inline-flex items-center justify-center gap-2 cursor-pointer"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                    Delete listing
+                  </button>
+                </>
               )}
 
               <button
                 type="button"
-                onClick={() => onToggleSave(key)}
+                onClick={() => void toggleBookmark(me.uid, 'listing', activeProduct.id, saved)}
                 className="w-full h-11 rounded-xl bg-[#2a2c30] hover:bg-[#34373c] text-[#e8e9eb] text-sm font-semibold inline-flex items-center justify-center gap-2 cursor-pointer"
               >
                 <Bookmark className={`w-4 h-4 ${saved ? 'fill-[#9fe08f] text-[#9fe08f]' : ''}`} />
@@ -150,12 +191,17 @@ export function MarketView({
 
   const handlePhotoChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
+    setUploadingPhoto(true);
+    setFormMsg('');
     try {
-      const dataUrl = await resizeImageToDataUrl(file, 600, 0.72);
-      setPhoto(dataUrl);
-    } catch {
-      setFormMsg('Could not read image.');
+      const uploaded = await uploadMediaFile(me.uid, 'listings', file);
+      setPhotoUrl(uploaded.url);
+    } catch (err) {
+      setFormMsg(getFriendlyError(err, 'Could not upload photo.'));
+    } finally {
+      setUploadingPhoto(false);
     }
   };
 
@@ -165,36 +211,43 @@ export function MarketView({
       setFormMsg('Add a title, category and price.');
       return;
     }
-    const ok = await onAddPost({
-      listing: true,
-      title: title.trim(),
-      price: category === 'Free' ? 0 : v,
-      category,
-      town: town.trim(),
-      about: about.trim(),
-      photo,
-      at: Date.now(),
-    });
-    setPhoto('');
-    setTitle('');
-    setCategory('');
-    setPrice('');
-    setTown('');
-    setAbout('');
-    setFormMsg(ok ? '' : 'Could not save on this device.');
-    setMview('Your listings');
+    setSubmitting(true);
+    setFormMsg('');
+    try {
+      await createCloudListing({
+        seller: me,
+        title,
+        price: category === 'Free' ? 0 : v,
+        category,
+        town,
+        about,
+        photoUrl,
+      });
+      setPhotoUrl('');
+      setTitle('');
+      setCategory('');
+      setPrice('');
+      setTown('');
+      setAbout('');
+      setMview('Your listings');
+    } catch (err) {
+      setFormMsg(getFriendlyError(err, 'Could not publish listing.'));
+    } finally {
+      setSubmitting(false);
+    }
   };
 
-  const everything = [...listings.filter((p) => !p.sold), ...SAMPLE_PRODUCTS];
   const visibleItems =
     mview === 'Saved'
-      ? [...listings, ...SAMPLE_PRODUCTS].filter((p) => savedKeys.includes(getItemKey(p)))
-      : mview === 'Explore'
-        ? everything.filter((p) => !selectedCategory || p.category === selectedCategory)
-        : listings;
+      ? listings.filter((p) => savedListingIds.has(p.id))
+      : mview === 'Your listings'
+        ? myListings
+        : listings
+            .filter((p) => !p.sold)
+            .filter((p) => !selectedCategory || p.category === selectedCategory);
 
   const filteredItems = visibleItems.filter((p) =>
-    (p.title || '').toLowerCase().includes(search.toLowerCase())
+    p.title.toLowerCase().includes(search.toLowerCase())
   );
 
   const catQuery = search.toLowerCase();
@@ -320,12 +373,12 @@ export function MarketView({
         <div className="space-y-4">
           <div className="grid grid-cols-2 gap-3">
             {[
-              { label: 'Active listings', value: String(listings.filter((p) => !p.sold).length) },
+              { label: 'Active listings', value: String(myListings.filter((p) => !p.sold).length) },
               {
-                label: 'Clicks on listings',
-                value: String(listings.reduce((n, p) => n + (p.clicks || 0), 0)),
+                label: 'Views on listings',
+                value: String(myListings.reduce((n, p) => n + p.clicksCount, 0)),
               },
-              { label: 'Sold', value: String(listings.filter((p) => p.sold).length) },
+              { label: 'Sold', value: String(myListings.filter((p) => p.sold).length) },
               {
                 label: 'Seller rating',
                 value: (
@@ -351,18 +404,21 @@ export function MarketView({
             <h3 className="text-base font-bold text-[#e8e9eb]">Create listing</h3>
 
             <label className="block">
-              <span className="text-xs text-[#b0b3b8] block mb-1.5">Product photo</span>
+              <span className="text-xs text-[#b0b3b8] block mb-1.5">
+                Product photo {uploadingPhoto ? '(Uploading...)' : ''}
+              </span>
               <input
                 type="file"
                 accept="image/*"
+                disabled={uploadingPhoto}
                 onChange={handlePhotoChange}
                 className="w-full text-xs text-[#b0b3b8] file:mr-3 file:py-2 file:px-3.5 file:rounded-lg file:border-0 file:bg-[#2a2c30] file:text-[#e8e9eb] file:font-medium hover:file:bg-[#34373c]"
               />
             </label>
 
-            {photo && (
+            {photoUrl && (
               <img
-                src={photo}
+                src={photoUrl}
                 alt="Preview"
                 className="w-32 h-32 rounded-xl object-cover border border-[#34373c]"
               />
@@ -416,11 +472,16 @@ export function MarketView({
 
             <button
               type="button"
-              onClick={handleCreateListing}
-              className="w-full h-11 rounded-xl bg-[#1c7c0f] hover:bg-[#229613] text-white text-sm font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+              disabled={submitting || uploadingPhoto}
+              onClick={() => void handleCreateListing()}
+              className="w-full h-11 rounded-xl bg-[#1c7c0f] hover:bg-[#229613] disabled:opacity-60 text-white text-sm font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
             >
-              <Plus className="w-4 h-4" />
-              List product
+              {submitting ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <Plus className="w-4 h-4" />
+              )}
+              {submitting ? 'Publishing...' : 'List product'}
             </button>
 
             {formMsg && <p className="text-xs text-[#ffe9a0]">{formMsg}</p>}
@@ -458,12 +519,16 @@ export function MarketView({
           </div>
 
           {filteredItems.length === 0 ? (
-            <p className="text-sm text-[#9aa0a6] py-6 text-center">No products found.</p>
+            <p className="text-sm text-[#9aa0a6] py-6 text-center">
+              {mview === 'Your listings'
+                ? 'You have not listed anything yet.'
+                : 'No products found yet. Be the first to sell something!'}
+            </p>
           ) : (
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
               {filteredItems.map((p) => (
                 <button
-                  key={getItemKey(p)}
+                  key={p.id}
                   type="button"
                   onClick={() => openProduct(p)}
                   className="bg-[#202124] rounded-2xl overflow-hidden text-left border border-[#34373c]/80 hover:border-[#6cc85a]/60 transition-colors cursor-pointer"
@@ -471,10 +536,10 @@ export function MarketView({
                   <ProductThumb product={p} />
                   <div className="p-2.5">
                     <p className="text-sm font-semibold text-[#e8e9eb] truncate tabular-nums">
-                      ${p.price} · {p.title}
+                      {p.price === 0 ? 'Free' : `$${p.price}`} · {p.title}
                     </p>
-                    <p className="text-xs text-[#9aa0a6] mt-0.5">
-                      {p.sample ? 'Sample' : p.sold ? 'Sold' : 'Your listing'}
+                    <p className="text-xs text-[#9aa0a6] mt-0.5 truncate">
+                      {p.sold ? 'Sold' : p.sellerId === me.uid ? 'Your listing' : p.sellerName}
                     </p>
                   </div>
                 </button>
