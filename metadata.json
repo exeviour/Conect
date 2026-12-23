@@ -1,0 +1,6 @@
+{
+  "name": "Pamwe",
+  "description": "A social super app featuring a home feed and stories, vertical video reels, chat and calls, a local marketplace, and customizable profiles.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
