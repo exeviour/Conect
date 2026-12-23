@@ -47,6 +47,22 @@ export function AuthGate() {
     }
   };
 
+  const isTopLevel =
+    typeof window !== 'undefined' && window.self === window.top;
+
+  const handleRedirectSignIn = async () => {
+    setBusy(true);
+    setError('');
+    try {
+      await signInWithRedirect(auth, googleProvider);
+    } catch (redirectErr) {
+      setError(
+        getFriendlyError(redirectErr, 'Could not start redirect sign-in. Please try again.')
+      );
+      setBusy(false);
+    }
+  };
+
   return (
     <div className="min-h-dvh bg-[#141516] text-[#e8e9eb] flex flex-col items-center justify-center px-5 py-10">
       <div className="w-full max-w-md space-y-8">
@@ -90,9 +106,20 @@ export function AuthGate() {
           </button>
 
           {error && (
-            <p className="text-xs text-[#ffe9a0] bg-[#4a3f10] rounded-xl px-3.5 py-2.5 text-center">
+            <p className="text-xs text-[#ffe9a0] bg-[#4a3f10] rounded-xl px-3.5 py-2.5 text-center leading-relaxed">
               {error}
             </p>
+          )}
+
+          {error && isTopLevel && (
+            <button
+              type="button"
+              onClick={handleRedirectSignIn}
+              disabled={busy}
+              className="w-full h-10 rounded-xl bg-[#202124] hover:bg-[#2c2f34] border border-[#34373c] disabled:opacity-60 text-[#e8e9eb] text-xs font-semibold transition-colors cursor-pointer"
+            >
+              Sign in with redirect instead
+            </button>
           )}
 
           <div className="flex justify-center pt-1">

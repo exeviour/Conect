@@ -99,6 +99,17 @@ export function getFriendlyError(error: unknown, fallback = 'Something went wron
   if (combined.includes('web-storage-unsupported')) {
     return 'Please enable browser cookies/storage to sign in.';
   }
+  if (combined.includes('internal-error')) {
+    const customMsg =
+      error &&
+      typeof error === 'object' &&
+      'customData' in error &&
+      (error as { customData?: { message?: unknown } }).customData?.message
+        ? String((error as { customData?: { message?: unknown } }).customData?.message)
+        : '';
+    const extra = customMsg ? ` — ${customMsg}` : '';
+    return `${fallback} (${code || 'auth/internal-error'}${extra}). Try "Sign in with redirect" below, or check API key & OAuth origins in Google Cloud Console.`;
+  }
   return code ? `${fallback} (${code})` : fallback;
 }
 
