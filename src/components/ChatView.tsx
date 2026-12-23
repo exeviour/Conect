@@ -69,9 +69,10 @@ export function ChatView({
   const bottomRef = useRef<HTMLDivElement>(null);
 
   const activeConvId = openPeerUid ? makePairId(me.uid, openPeerUid).id : '';
-  const hasExistingConv = Boolean(
-    activeConvId && conversations.some((c) => c.id === activeConvId)
-  );
+  const activeConv = activeConvId
+    ? conversations.find((c) => c.id === activeConvId)
+    : undefined;
+  const hasExistingConv = Boolean(activeConv && activeConv.createdAtMs > 0);
 
   useEffect(() => {
     setNotice('');

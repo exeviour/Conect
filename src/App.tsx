@@ -1,12 +1,15 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { onAuthStateChanged, type User } from 'firebase/auth';
 import {
+  Bell,
+  BellOff,
   Film,
   Home,
   Loader2,
   MessageCircle,
   ShoppingBag,
   User as UserIcon,
+  X,
 } from 'lucide-react';
 import type {
   Bookmark,
@@ -44,6 +47,27 @@ import { ProfileView } from './components/ProfileView';
 import { StoryViewer } from './components/StoryViewer';
 import { PWAInstallButton } from './components/PWAInstallButton';
 import { OfflineIndicator } from './components/OfflineIndicator';
+import { useNotifications } from './hooks/useNotifications';
+
+const LAST_SEEN_KEY = 'conect_last_seen_conv';
+
+interface ToastAlert {
+  id: string;
+  title: string;
+  body: string;
+  onTap: () => void;
+}
+
+function loadLastSeenMap(): Record<string, number> {
+  try {
+    const raw = localStorage.getItem(LAST_SEEN_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as unknown;
+    return parsed && typeof parsed === 'object' ? (parsed as Record<string, number>) : {};
+  } catch {
+    return {};
+  }
+}
 
 const NAV_TABS: { id: TabId; label: string; title: string; icon: typeof Home }[] = [
   { id: 'home', label: 'Home', title: 'Conect', icon: Home },
@@ -75,6 +99,97 @@ export default function App() {
     null
   );
   const [activeCallId, setActiveCallId] = useState<string | null>(null);
+  const [lastSeenConv, setLastSeenConv] = useState<Record<string, number>>(loadLastSeenMap);
+  const [toast, setToast] = useState<ToastAlert | null>(null);
+
+  const {
+    enabled: notificationsEnabled,
+    supported: notificationsSupported,
+    toggleNotifications,
+    showSystemNotification,
+  } = useNotifications();
+
+  const seenConvMsRef = useRef<Map<string, number>>(new Map());
+  const seenReqIdsRef = useRef<Set<string>>(new Set());
+  const seenCallIdsRef = useRef<Set<string>>(new Set());
+  const convInitRef = useRef(false);
+  const reqInitRef = useRef(false);
+  const callInitRef = useRef(false);
+  const toastTimerRef = useRef<number | null>(null);
+  const navStateRef = useRef({
+    activeTab: 'home' as TabId,
+    openPeerUid: '',
+    viewUserUid: null as string | null,
+    comingSoon: null as { name: string; backTab: TabId } | null,
+    storyViewer: null as { items: CloudPost[]; index: number } | null,
+  });
+  const fromPopStateRef = useRef(false);
+
+  const pushToast = (alert: ToastAlert) => {
+    setToast(alert);
+    if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = window.setTimeout(() => setToast(null), 5000);
+  };
+
+  useEffect(() => {
+    navStateRef.current = {
+      activeTab,
+      openPeerUid,
+      viewUserUid,
+      comingSoon,
+      storyViewer,
+    };
+  }, [activeTab, openPeerUid, viewUserUid, comingSoon, storyViewer]);
+
+  // Keep Android/browser Back button navigating cleanly back to Home instead of closing the app
+  useEffect(() => {
+    const handlePopState = () => {
+      const s = navStateRef.current;
+      if (s.storyViewer) {
+        fromPopStateRef.current = true;
+        setStoryViewer(null);
+      } else if (s.comingSoon) {
+        fromPopStateRef.current = true;
+        setActiveTab(s.comingSoon.backTab);
+        setComingSoon(null);
+      } else if (s.viewUserUid) {
+        fromPopStateRef.current = true;
+        setViewUserUid(null);
+      } else if (s.activeTab === 'chat' && s.openPeerUid) {
+        fromPopStateRef.current = true;
+        setOpenPeerUid('');
+      } else if (s.activeTab === 'edit') {
+        fromPopStateRef.current = true;
+        setActiveTab('profile');
+      } else if (s.activeTab !== 'home') {
+        fromPopStateRef.current = true;
+        setActiveTab('home');
+      }
+    };
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, []);
+
+  const navKey = storyViewer
+    ? 'story'
+    : comingSoon
+      ? `soon:${comingSoon.name}`
+      : viewUserUid
+        ? `user:${viewUserUid}`
+        : activeTab === 'chat' && openPeerUid
+          ? `chat:${openPeerUid}`
+          : activeTab;
+
+  useEffect(() => {
+    if (fromPopStateRef.current) {
+      fromPopStateRef.current = false;
+      return;
+    }
+    if (navKey === 'home') return;
+    if (window.history.state?.conectNavKey !== navKey) {
+      window.history.pushState({ conectNavKey: navKey }, '');
+    }
+  }, [navKey]);
 
   // Auth readiness gate
   useEffect(() => {
@@ -162,6 +277,117 @@ export default function App() {
     return incomingCall;
   }, [activeCallId, calls, incomingCall]);
 
+  // Mark active chat conversation as read
+  useEffect(() => {
+    if (!uid || activeTab !== 'chat' || !openPeerUid) return;
+    const convId = makePairId(uid, openPeerUid).id;
+    const conv = conversations.find((c) => c.id === convId);
+    const stamp = Math.max(Date.now(), conv?.lastMessageAtMs || 0);
+    setLastSeenConv((prev) => {
+      if ((prev[convId] || 0) >= stamp) return prev;
+      const next = { ...prev, [convId]: stamp };
+      try {
+        localStorage.setItem(LAST_SEEN_KEY, JSON.stringify(next));
+      } catch {
+        // Ignore storage quota errors
+      }
+      return next;
+    });
+  }, [uid, activeTab, openPeerUid, conversations]);
+
+  // Notify on new incoming messages (skip initial snapshot)
+  useEffect(() => {
+    if (!uid) return;
+    if (!convInitRef.current) {
+      conversations.forEach((c) => seenConvMsRef.current.set(c.id, c.lastMessageAtMs));
+      convInitRef.current = true;
+      return;
+    }
+    conversations.forEach((c) => {
+      const prevMs = seenConvMsRef.current.get(c.id) || 0;
+      if (c.lastMessageAtMs > prevMs) {
+        seenConvMsRef.current.set(c.id, c.lastMessageAtMs);
+        const peerUid = c.participants[0] === uid ? c.participants[1] : c.participants[0];
+        const viewingThisChat = activeTab === 'chat' && openPeerUid === peerUid;
+        if (c.lastSenderId && c.lastSenderId !== uid && !viewingThisChat) {
+          const senderName = profilesMap[c.lastSenderId]?.displayName || 'New message';
+          const preview = c.lastMessage || 'Sent you a message';
+          pushToast({
+            id: `msg_${c.id}_${c.lastMessageAtMs}`,
+            title: senderName,
+            body: preview,
+            onTap: () => {
+              setToast(null);
+              setViewUserUid(null);
+              setComingSoon(null);
+              setChatViewMode('Messages');
+              setOpenPeerUid(peerUid);
+              setActiveTab('chat');
+            },
+          });
+          void showSystemNotification(senderName, preview, `msg-${c.id}`);
+        }
+      }
+    });
+  }, [conversations, uid, activeTab, openPeerUid, profilesMap, showSystemNotification]);
+
+  // Notify on new incoming friend requests (skip initial snapshot)
+  useEffect(() => {
+    if (!uid) return;
+    const incoming = friendships.filter((f) => f.status === 'pending' && f.recipientId === uid);
+    if (!reqInitRef.current) {
+      incoming.forEach((f) => seenReqIdsRef.current.add(f.id));
+      reqInitRef.current = true;
+      return;
+    }
+    incoming.forEach((f) => {
+      if (!seenReqIdsRef.current.has(f.id)) {
+        seenReqIdsRef.current.add(f.id);
+        const senderName = profilesMap[f.requesterId]?.displayName || 'Someone';
+        pushToast({
+          id: `req_${f.id}`,
+          title: 'Friend request',
+          body: `${senderName} sent you a friend request`,
+          onTap: () => {
+            setToast(null);
+            setViewUserUid(null);
+            setComingSoon(null);
+            setOpenPeerUid('');
+            setChatViewMode('Friends');
+            setActiveTab('chat');
+          },
+        });
+        void showSystemNotification(
+          'Friend request',
+          `${senderName} sent you a friend request`,
+          `req-${f.id}`
+        );
+      }
+    });
+  }, [friendships, uid, profilesMap, showSystemNotification]);
+
+  // Notify on new incoming calls (skip initial snapshot)
+  useEffect(() => {
+    if (!uid) return;
+    const ringing = calls.filter((c) => c.calleeId === uid && c.status === 'ringing');
+    if (!callInitRef.current) {
+      ringing.forEach((c) => seenCallIdsRef.current.add(c.id));
+      callInitRef.current = true;
+      return;
+    }
+    ringing.forEach((c) => {
+      if (!seenCallIdsRef.current.has(c.id)) {
+        seenCallIdsRef.current.add(c.id);
+        const callerName = profilesMap[c.callerId]?.displayName || c.callerName || 'Incoming call';
+        void showSystemNotification(
+          c.video ? 'Incoming video call' : 'Incoming audio call',
+          `${callerName} is calling you on Conect`,
+          `call-${c.id}`
+        );
+      }
+    });
+  }, [calls, uid, profilesMap, showSystemNotification]);
+
   if (!authReady || (fbUser && !me)) {
     return (
       <div className="min-h-dvh bg-[#141516] text-[#e8e9eb] flex flex-col items-center justify-center gap-3">
@@ -235,6 +461,49 @@ export default function App() {
   const pendingReqCount = friendships.filter(
     (f) => f.status === 'pending' && f.recipientId === me.uid
   ).length;
+  const unreadChatCount = conversations.filter((c) => {
+    const peerUid = c.participants[0] === me.uid ? c.participants[1] : c.participants[0];
+    const viewingThis = activeTab === 'chat' && openPeerUid === peerUid;
+    return (
+      !viewingThis &&
+      c.lastSenderId !== me.uid &&
+      c.lastMessageAtMs > (lastSeenConv[c.id] || 0)
+    );
+  }).length;
+  const chatBadgeCount = pendingReqCount + unreadChatCount;
+
+  const handleToggleNotifications = async () => {
+    const res = await toggleNotifications();
+    if (res === 'enabled') {
+      pushToast({
+        id: 'notif_on',
+        title: 'Notifications enabled',
+        body: 'You will be notified of new messages, requests, and calls.',
+        onTap: () => setToast(null),
+      });
+    } else if (res === 'disabled') {
+      pushToast({
+        id: 'notif_off',
+        title: 'Notifications paused',
+        body: 'Tap the bell anytime to turn alerts back on.',
+        onTap: () => setToast(null),
+      });
+    } else if (res === 'denied') {
+      pushToast({
+        id: 'notif_denied',
+        title: 'Notifications blocked',
+        body: 'Allow notifications for Conect in your browser or phone settings.',
+        onTap: () => setToast(null),
+      });
+    } else {
+      pushToast({
+        id: 'notif_unsupported',
+        title: 'Alerts stay in-app',
+        body: 'System notifications are not supported in this browser.',
+        onTap: () => setToast(null),
+      });
+    }
+  };
 
   const viewProfile = viewUserUid ? profilesMap[viewUserUid] : null;
 
@@ -281,13 +550,32 @@ export default function App() {
               >
                 <Icon className="w-5 h-5" />
                 <span>{label}</span>
-                {id === 'chat' && pendingReqCount > 0 && (
-                  <span className="ml-auto text-xs font-bold tabular-nums">{pendingReqCount}</span>
+                {id === 'chat' && chatBadgeCount > 0 && (
+                  <span className="ml-auto text-xs font-bold tabular-nums">{chatBadgeCount}</span>
                 )}
               </button>
             );
           })}
         </nav>
+
+        {notificationsSupported && (
+          <button
+            type="button"
+            onClick={() => void handleToggleNotifications()}
+            className={`mb-2 w-full h-11 px-3.5 rounded-xl flex items-center gap-3 text-sm font-semibold transition-colors cursor-pointer ${
+              notificationsEnabled
+                ? 'bg-[#1f4a1a] text-[#9fe08f]'
+                : 'bg-[#2a2c30] text-[#b0b3b8] hover:text-white'
+            }`}
+          >
+            {notificationsEnabled ? (
+              <Bell className="w-4 h-4 shrink-0" />
+            ) : (
+              <BellOff className="w-4 h-4 shrink-0" />
+            )}
+            <span>{notificationsEnabled ? 'Alerts on' : 'Enable alerts'}</span>
+          </button>
+        )}
 
         <PWAInstallButton variant="sidebar" />
 
@@ -320,7 +608,29 @@ export default function App() {
           >
             {currentTitle}
           </h1>
-          {isHomeHeader && <PWAInstallButton variant="header" />}
+          {isHomeHeader && (
+            <div className="flex items-center gap-2 shrink-0">
+              {notificationsSupported && (
+                <button
+                  type="button"
+                  onClick={() => void handleToggleNotifications()}
+                  aria-label={notificationsEnabled ? 'Turn off notifications' : 'Enable notifications'}
+                  className={`w-9 h-9 rounded-xl flex items-center justify-center transition-colors cursor-pointer ${
+                    notificationsEnabled
+                      ? 'bg-[#1f4a1a] text-[#9fe08f]'
+                      : 'bg-[#2a2c30] text-[#b0b3b8] hover:text-white'
+                  }`}
+                >
+                  {notificationsEnabled ? (
+                    <Bell className="w-4 h-4" />
+                  ) : (
+                    <BellOff className="w-4 h-4" />
+                  )}
+                </button>
+              )}
+              <PWAInstallButton variant="header" />
+            </div>
+          )}
         </header>
 
         <main
@@ -481,12 +791,39 @@ export default function App() {
                 >
                   <Icon className="w-5 h-5" />
                   <span>{label}</span>
+                  {id === 'chat' && chatBadgeCount > 0 && (
+                    <span className="absolute top-1 right-2.5 min-w-[18px] h-[18px] px-1 rounded-full bg-[#e53935] text-white text-[10px] font-bold flex items-center justify-center tabular-nums">
+                      {chatBadgeCount > 99 ? '99+' : chatBadgeCount}
+                    </span>
+                  )}
                 </button>
               );
             })}
           </nav>
         )}
       </div>
+
+      {/* Live in-app notification toast */}
+      {toast && (
+        <div className="fixed top-3 left-3 right-3 z-50 max-w-md mx-auto bg-[#202124] border border-[#6cc85a]/60 rounded-2xl shadow-xl p-3 flex items-center gap-3">
+          <button
+            type="button"
+            onClick={toast.onTap}
+            className="flex-1 min-w-0 text-left cursor-pointer"
+          >
+            <p className="text-sm font-semibold text-[#9fe08f] truncate">{toast.title}</p>
+            <p className="text-xs text-[#e8e9eb] truncate">{toast.body}</p>
+          </button>
+          <button
+            type="button"
+            onClick={() => setToast(null)}
+            aria-label="Dismiss notification"
+            className="w-8 h-8 rounded-full bg-[#2a2c30] text-[#b0b3b8] hover:text-white flex items-center justify-center shrink-0 cursor-pointer"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
 
       {/* Story / Highlight Viewer */}
       {storyViewer && (
