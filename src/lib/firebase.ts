@@ -64,23 +64,42 @@ export function handleFirestoreError(
 }
 
 export function getFriendlyError(error: unknown, fallback = 'Something went wrong.'): string {
+  const code =
+    error && typeof error === 'object' && 'code' in error
+      ? String((error as { code?: unknown }).code || '')
+      : '';
   const msg = error instanceof Error ? error.message : String(error);
-  if (msg.includes('Quota exceeded')) {
+  const combined = `${code} ${msg}`;
+
+  if (combined.includes('unauthorized-domain')) {
+    const host = typeof window !== 'undefined' ? window.location.hostname : 'this domain';
+    return `Domain "${host}" is not authorized yet. Add it in Firebase Console → Authentication → Settings → Authorized domains.`;
+  }
+  if (combined.includes('Quota exceeded')) {
     return 'Daily cloud quota reached. It resets at midnight Pacific.';
   }
-  if (msg.includes('permission') || msg.includes('PERMISSION_DENIED')) {
+  if (combined.includes('permission') || combined.includes('PERMISSION_DENIED')) {
     return 'You do not have permission for that action. Try signing in again.';
   }
-  if (msg.includes('offline') || msg.includes('network')) {
+  if (combined.includes('offline') || combined.includes('network')) {
     return 'You appear to be offline. Check your connection and try again.';
   }
-  if (msg.includes('popup-closed-by-user')) {
+  if (combined.includes('popup-closed-by-user')) {
     return 'Sign-in window was closed before finishing.';
   }
-  if (msg.includes('popup-blocked')) {
+  if (combined.includes('cancelled-popup-request')) {
+    return 'Sign-in was interrupted. Please tap Continue with Google again.';
+  }
+  if (combined.includes('popup-blocked')) {
     return 'Pop-up was blocked by your browser. Please allow pop-ups and try again.';
   }
-  return fallback;
+  if (combined.includes('operation-not-allowed')) {
+    return 'Google sign-in is not enabled in Firebase Authentication.';
+  }
+  if (combined.includes('web-storage-unsupported')) {
+    return 'Please enable browser cookies/storage to sign in.';
+  }
+  return code ? `${fallback} (${code})` : fallback;
 }
 
 export async function testConnection(): Promise<void> {

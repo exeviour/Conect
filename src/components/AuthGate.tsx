@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { signInWithPopup } from 'firebase/auth';
+import { useEffect, useState } from 'react';
+import { getRedirectResult, signInWithPopup, signInWithRedirect } from 'firebase/auth';
 import { Film, MessageCircle, ShoppingBag, Users } from 'lucide-react';
 import { auth, getFriendlyError, googleProvider } from '../lib/firebase';
 import { PWAInstallButton } from './PWAInstallButton';
@@ -8,13 +8,40 @@ export function AuthGate() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
+  useEffect(() => {
+    void getRedirectResult(auth).catch((err) => {
+      setError(getFriendlyError(err, 'Could not finish sign-in. Please try again.'));
+    });
+  }, []);
+
   const handleGoogleSignIn = async () => {
     setBusy(true);
     setError('');
     try {
       await signInWithPopup(auth, googleProvider);
     } catch (err) {
-      setError(getFriendlyError(err, 'Could not sign in right now. Please try again.'));
+      const code =
+        err && typeof err === 'object' && 'code' in err
+          ? String((err as { code?: unknown }).code || '')
+          : '';
+      const isTopLevel =
+        typeof window !== 'undefined' && window.self === window.top;
+      if (
+        isTopLevel &&
+        (code === 'auth/popup-blocked' ||
+          code === 'auth/operation-not-supported-in-this-environment')
+      ) {
+        try {
+          await signInWithRedirect(auth, googleProvider);
+          return;
+        } catch (redirectErr) {
+          setError(
+            getFriendlyError(redirectErr, 'Could not sign in right now. Please try again.')
+          );
+        }
+      } else {
+        setError(getFriendlyError(err, 'Could not sign in right now. Please try again.'));
+      }
     } finally {
       setBusy(false);
     }
