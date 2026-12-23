@@ -31,6 +31,8 @@ import { ReelsView } from './components/ReelsView';
 import { MarketView } from './components/MarketView';
 import { ProfileView } from './components/ProfileView';
 import { StoryViewer } from './components/StoryViewer';
+import { PWAInstallButton } from './components/PWAInstallButton';
+import { OfflineIndicator } from './components/OfflineIndicator';
 
 const NAV_TABS: { id: TabId; label: string; title: string; icon: typeof Home }[] = [
   { id: 'home', label: 'Home', title: 'Conect', icon: Home },
@@ -215,6 +217,8 @@ export default function App() {
           })}
         </nav>
 
+        <PWAInstallButton variant="sidebar" />
+
         <button
           type="button"
           onClick={() => navigate('profile')}
@@ -232,7 +236,7 @@ export default function App() {
       <div className="flex-1 flex flex-col min-w-0 h-full">
         <header
           className={`shrink-0 h-14 flex items-center border-b border-[#2b2e33] bg-[#202124] px-4 ${
-            isHomeHeader ? 'justify-start' : 'justify-center'
+            isHomeHeader ? 'justify-between gap-2' : 'justify-center'
           }`}
         >
           <h1
@@ -244,6 +248,7 @@ export default function App() {
           >
             {currentTitle}
           </h1>
+          {isHomeHeader && <PWAInstallButton variant="header" />}
         </header>
 
         <main
@@ -484,6 +489,7 @@ export default function App() {
           </button>
         </div>
       )}
+      <OfflineIndicator />
     </div>
   );
 }
