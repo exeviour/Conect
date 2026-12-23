@@ -751,7 +751,8 @@ export function subscribeMessages(
 export async function sendChatMessage(
   myUid: string,
   peerUid: string,
-  text: string
+  text: string,
+  conversationExists = false
 ): Promise<string> {
   const cleanText = clip(text.trim(), LIMITS.messageText);
   if (!cleanText) return '';
@@ -760,9 +761,8 @@ export async function sendChatMessage(
   const msgId = makeDocId('msg');
   const msgRef = doc(db, 'conversations', convId, 'messages', msgId);
   try {
-    const existingSnap = await getDoc(convRef);
     const batch = writeBatch(db);
-    if (existingSnap.exists()) {
+    if (conversationExists) {
       batch.update(convRef, {
         lastMessage: cleanText,
         lastSenderId: myUid,

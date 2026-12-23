@@ -26,6 +26,7 @@ import {
   sendFriendRequest,
   subscribeMessages,
 } from '../services/firestore';
+import { getFriendlyError } from '../lib/firebase';
 import { makePairId } from '../services/validation';
 import { formatShortDate } from '../utils/storage';
 import { Avatar } from './Avatar';
@@ -68,14 +69,21 @@ export function ChatView({
   const bottomRef = useRef<HTMLDivElement>(null);
 
   const activeConvId = openPeerUid ? makePairId(me.uid, openPeerUid).id : '';
+  const hasExistingConv = Boolean(
+    activeConvId && conversations.some((c) => c.id === activeConvId)
+  );
 
   useEffect(() => {
-    if (!activeConvId) {
+    setNotice('');
+  }, [activeConvId]);
+
+  useEffect(() => {
+    if (!activeConvId || !hasExistingConv) {
       setMessages([]);
       return;
     }
     return subscribeMessages(activeConvId, setMessages);
-  }, [activeConvId]);
+  }, [activeConvId, hasExistingConv]);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -90,17 +98,18 @@ export function ChatView({
       const t = draft.trim();
       if (!t) return;
       setDraft('');
+      setNotice('');
       try {
-        await sendChatMessage(me.uid, openPeerUid, t);
-      } catch {
+        await sendChatMessage(me.uid, openPeerUid, t, hasExistingConv);
+      } catch (err) {
         setDraft(t);
-        setNotice('Could not send message.');
+        setNotice(getFriendlyError(err, 'Could not send message.'));
       }
     };
 
     return (
-      <div className="flex flex-col h-full min-h-[70vh]">
-        <div className="flex items-center justify-between gap-2 pb-3 border-b border-[#34373c]">
+      <div className="flex flex-col h-full min-h-0 w-full max-w-2xl mx-auto">
+        <div className="shrink-0 flex items-center justify-between gap-2 px-3 py-2.5 border-b border-[#2b2e33] bg-[#202124]">
           <div className="flex items-center gap-2.5 min-w-0">
             <button
               type="button"
@@ -146,7 +155,7 @@ export function ChatView({
           )}
         </div>
 
-        <div className="flex-1 overflow-y-auto py-4 space-y-2">
+        <div className="flex-1 min-h-0 overflow-y-auto px-3 py-4 space-y-2">
           {messages.length === 0 ? (
             <p className="text-sm text-[#9aa0a6] text-center py-8">
               Say hello to start chatting live with {peerName}.
@@ -168,27 +177,29 @@ export function ChatView({
           <div ref={bottomRef} />
         </div>
 
-        {notice && <p className="text-xs text-[#ffe9a0] pb-1.5">{notice}</p>}
-
-        <div className="pt-2 flex gap-2">
-          <input
-            type="text"
-            value={draft}
-            onChange={(e) => setDraft(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') void handleSend();
-            }}
-            placeholder="Type a message"
-            aria-label="Type a message"
-            className="flex-1 min-w-0 h-11 px-4 rounded-xl bg-[#2a2c30] border border-[#3d4147] text-sm text-[#e8e9eb] placeholder:text-[#9aa0a6] focus:outline-none focus:border-[#6cc85a]"
-          />
-          <button
-            type="button"
-            onClick={() => void handleSend()}
-            className="h-11 px-5 rounded-xl bg-[#1c7c0f] hover:bg-[#229613] text-white text-sm font-semibold transition-colors cursor-pointer shrink-0"
-          >
-            Send
-          </button>
+        <div className="shrink-0 bg-[#202124] border-t border-[#2b2e33] px-3 py-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))]">
+          {notice && <p className="text-xs text-[#ffe9a0] pb-2">{notice}</p>}
+          <div className="flex gap-2">
+            <input
+              type="text"
+              enterKeyHint="send"
+              value={draft}
+              onChange={(e) => setDraft(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') void handleSend();
+              }}
+              placeholder="Type a message"
+              aria-label="Type a message"
+              className="flex-1 min-w-0 h-11 px-4 rounded-xl bg-[#2a2c30] border border-[#3d4147] text-sm text-[#e8e9eb] placeholder:text-[#9aa0a6] focus:outline-none focus:border-[#6cc85a]"
+            />
+            <button
+              type="button"
+              onClick={() => void handleSend()}
+              className="h-11 px-5 rounded-xl bg-[#1c7c0f] hover:bg-[#229613] text-white text-sm font-semibold transition-colors cursor-pointer shrink-0"
+            >
+              Send
+            </button>
+          </div>
         </div>
       </div>
     );

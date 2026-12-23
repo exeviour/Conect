@@ -98,8 +98,16 @@ export async function uploadMediaFile(
     };
   } catch (uploadErr) {
     if (isVideo) {
+      const detail = uploadErr instanceof Error ? uploadErr.message : '';
+      if (detail.includes('not connected') || detail.includes('503')) {
+        throw new Error(
+          'Video upload needs Vercel Blob connected in your Vercel project Storage tab (free, no card required).'
+        );
+      }
       throw new Error(
-        'Video upload needs Vercel Blob connected in your Vercel project Storage tab (free, no card required).'
+        detail
+          ? `Video upload failed: ${detail}`
+          : 'Video upload failed. Please try again with an MP4 or WebM video under 50 MB.'
       );
     }
     try {

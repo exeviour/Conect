@@ -142,7 +142,8 @@ export function ReelsView({
       setNotice('');
     } catch (err) {
       setNotice(
-        err instanceof Error && err.message.includes('Firebase Storage')
+        err instanceof Error &&
+        (err.message.includes('Vercel Blob') || err.message.includes('Video'))
           ? err.message
           : getFriendlyError(err, 'Could not upload video.')
       );

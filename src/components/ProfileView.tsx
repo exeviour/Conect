@@ -477,7 +477,8 @@ export function ProfileView({
       setSaveNotice('');
     } catch (err) {
       setSaveNotice(
-        err instanceof Error && err.message.includes('Firebase Storage')
+        err instanceof Error &&
+        (err.message.includes('Vercel Blob') || err.message.includes('Video'))
           ? err.message
           : getFriendlyError(err, `Could not upload ${kind}.`)
       );

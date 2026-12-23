@@ -32,6 +32,7 @@ import {
   subscribePosts,
   subscribeProfiles,
 } from './services/firestore';
+import { makePairId } from './services/validation';
 import { Avatar } from './components/Avatar';
 import { AuthGate } from './components/AuthGate';
 import { CallOverlay } from './components/CallOverlay';
@@ -207,8 +208,10 @@ export default function App() {
 
   const handleMessageSeller = async (sellerUid: string, productTitle: string) => {
     if (sellerUid === me.uid) return;
+    const convId = makePairId(me.uid, sellerUid).id;
+    const exists = conversations.some((c) => c.id === convId);
     try {
-      await sendChatMessage(me.uid, sellerUid, `Hi, is "${productTitle}" still available?`);
+      await sendChatMessage(me.uid, sellerUid, `Hi, is "${productTitle}" still available?`, exists);
     } catch {
       // Open chat thread even if initial message fails
     }
@@ -248,6 +251,7 @@ export default function App() {
     activeTab === id || (id === 'profile' && activeTab === 'edit');
   const isEdgeToEdge =
     (activeTab === 'home' || activeTab === 'profile' || Boolean(viewProfile)) && !comingSoon;
+  const isInChatThread = activeTab === 'chat' && Boolean(openPeerUid) && !comingSoon && !viewProfile;
 
   return (
     <div className="min-h-dvh h-dvh flex bg-[#141516] text-[#e8e9eb]">
@@ -303,8 +307,8 @@ export default function App() {
       {/* Main content shell */}
       <div className="flex-1 flex flex-col min-w-0 h-full">
         <header
-          className={`shrink-0 h-14 flex items-center border-b border-[#2b2e33] bg-[#202124] px-4 ${
-            isHomeHeader ? 'justify-between gap-2' : 'justify-center'
+          className={`shrink-0 h-14 items-center border-b border-[#2b2e33] bg-[#202124] px-4 ${
+            isInChatThread ? 'hidden lg:flex justify-center' : isHomeHeader ? 'flex justify-between gap-2' : 'flex justify-center'
           }`}
         >
           <h1
@@ -323,9 +327,11 @@ export default function App() {
           className={`flex-1 min-h-0 ${
             activeTab === 'explore' && !comingSoon && !viewProfile
               ? 'overflow-hidden p-0 bg-black'
-              : isEdgeToEdge
-                ? 'overflow-y-auto px-0 py-0 sm:px-6 sm:py-4'
-                : 'overflow-y-auto px-3 py-4 sm:px-6'
+              : isInChatThread
+                ? 'overflow-hidden p-0 flex flex-col'
+                : isEdgeToEdge
+                  ? 'overflow-y-auto px-0 py-0 sm:px-6 sm:py-4'
+                  : 'overflow-y-auto px-3 py-4 sm:px-6'
           }`}
         >
           {activeTab === 'explore' && !comingSoon && !viewProfile ? (
@@ -336,6 +342,23 @@ export default function App() {
                 posts={posts}
                 savedReelIds={savedReelIds}
                 onOpenUser={handleOpenUser}
+              />
+            </div>
+          ) : isInChatThread ? (
+            <div className="h-full w-full flex flex-col min-h-0">
+              <ChatView
+                me={me}
+                cview={chatViewMode}
+                onChangeView={setChatViewMode}
+                openPeerUid={openPeerUid}
+                onOpenPeer={setOpenPeerUid}
+                onOpenUser={handleOpenUser}
+                profiles={profiles}
+                profilesMap={profilesMap}
+                friendships={friendships}
+                conversations={conversations}
+                calls={calls}
+                onStartCall={(peer, video) => void handleStartCall(peer, video)}
               />
             </div>
           ) : (
@@ -440,27 +463,29 @@ export default function App() {
           )}
         </main>
 
-        {/* Mobile bottom nav */}
-        <nav className="lg:hidden shrink-0 flex bg-[#202124] border-t border-[#2b2e33] px-1.5 py-1.5 pb-[max(0.375rem,env(safe-area-inset-bottom))]">
-          {NAV_TABS.map(({ id, label, icon: Icon }) => {
-            const on = isNavActive(id);
-            return (
-              <button
-                key={id}
-                type="button"
-                onClick={() => navigate(id)}
-                className={`relative flex-1 flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-xl text-[11px] transition-colors cursor-pointer ${
-                  on
-                    ? 'bg-[#1c7c0f] text-white font-bold'
-                    : 'text-[#b0b3b8] hover:text-white'
-                }`}
-              >
-                <Icon className="w-5 h-5" />
-                <span>{label}</span>
-              </button>
-            );
-          })}
-        </nav>
+        {/* Mobile bottom nav (hidden inside an active chat thread so the typing bar sits at the bottom) */}
+        {!isInChatThread && (
+          <nav className="lg:hidden shrink-0 flex bg-[#202124] border-t border-[#2b2e33] px-1.5 py-1.5 pb-[max(0.375rem,env(safe-area-inset-bottom))]">
+            {NAV_TABS.map(({ id, label, icon: Icon }) => {
+              const on = isNavActive(id);
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => navigate(id)}
+                  className={`relative flex-1 flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-xl text-[11px] transition-colors cursor-pointer ${
+                    on
+                      ? 'bg-[#1c7c0f] text-white font-bold'
+                      : 'text-[#b0b3b8] hover:text-white'
+                  }`}
+                >
+                  <Icon className="w-5 h-5" />
+                  <span>{label}</span>
+                </button>
+              );
+            })}
+          </nav>
+        )}
       </div>
 
       {/* Story / Highlight Viewer */}
