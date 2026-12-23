@@ -9,7 +9,7 @@
       "destination": "https://gen-lang-client-0004233798.firebaseapp.com/__/firebase/:path*"
     },
     {
-      "source": "/(.*)",
+      "source": "/((?!api/|__/).*)",
       "destination": "/index.html"
     }
   ]

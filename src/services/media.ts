@@ -1,5 +1,5 @@
-import { getDownloadURL, ref, uploadBytes } from 'firebase/storage';
-import { storage } from '../lib/firebase';
+import { upload } from '@vercel/blob/client';
+import { auth } from '../lib/firebase';
 import type { MediaEntry } from '../types';
 import { LIMITS, clip, makeDocId } from './validation';
 
@@ -50,20 +50,32 @@ export function compressImageToDataUrl(
   });
 }
 
-async function uploadToStorage(uid: string, folder: string, file: File): Promise<string> {
+async function uploadToVercelBlob(uid: string, folder: string, file: File): Promise<string> {
+  const user = auth.currentUser;
+  if (!user) {
+    throw new Error('Please sign in before uploading media.');
+  }
+  const idToken = await user.getIdToken();
   const safeName = sanitizeFileName(file.name);
   const path = `${folder}/${uid}/${makeDocId('m')}_${safeName}`;
-  const storageRef = ref(storage, path);
-  await uploadBytes(storageRef, file, {
+
+  const blob = await upload(path, file, {
+    access: 'public',
+    handleUploadUrl: '/api/upload',
     contentType: file.type || undefined,
+    headers: {
+      Authorization: `Bearer ${idToken}`,
+    },
+    multipart: file.size > 4.5 * 1024 * 1024,
   });
-  return getDownloadURL(storageRef);
+
+  return blob.url;
 }
 
 /**
- * Uploads an image or video to Firebase Storage so every device can load it.
- * For images only, falls back to a compact compressed JPEG data URL if Storage
- * is not enabled or rejects the write yet.
+ * Uploads an image or video to Vercel Blob so every device can load it.
+ * For images only, falls back to a compact compressed JPEG data URL when
+ * running outside Vercel or before Vercel Blob is connected.
  */
 export async function uploadMediaFile(
   uid: string,
@@ -73,17 +85,21 @@ export async function uploadMediaFile(
   const isVideo = file.type.startsWith('video');
   const maxWidth = folder === 'avatars' ? 320 : folder === 'covers' ? 800 : 720;
 
+  if (isVideo && file.size > 50 * 1024 * 1024) {
+    throw new Error('Video is too large. Please choose a video under 50 MB.');
+  }
+
   try {
-    const url = await uploadToStorage(uid, folder, file);
+    const url = await uploadToVercelBlob(uid, folder, file);
     return {
       url,
       type: isVideo ? 'video' : 'image',
       name: clip(file.name || (isVideo ? 'video.mp4' : 'photo.jpg'), LIMITS.mediaName),
     };
-  } catch (storageErr) {
+  } catch (uploadErr) {
     if (isVideo) {
       throw new Error(
-        'Video upload requires Firebase Storage rules to be enabled in the Firebase console.'
+        'Video upload needs Vercel Blob connected in your Vercel project Storage tab (free, no card required).'
       );
     }
     try {
@@ -94,7 +110,7 @@ export async function uploadMediaFile(
         name: clip(file.name || 'photo.jpg', LIMITS.mediaName),
       };
     } catch {
-      throw storageErr;
+      throw uploadErr;
     }
   }
 }
