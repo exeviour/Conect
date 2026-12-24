@@ -24,7 +24,7 @@ self.addEventListener('push', (event) => {
   const options = {
     body: payload.body,
     icon: '/pwa-192x192.png',
-    badge: '/pwa-192x192.png',
+    badge: '/badge-96x96.png',
     tag: payload.tag || 'conect-alert',
     renotify: true,
     requireInteraction: Boolean(payload.requireInteraction),

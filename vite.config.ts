@@ -15,6 +15,7 @@ export default defineConfig(() => {
         includeAssets: [
           'icon.svg',
           'apple-touch-icon.png',
+          'badge-96x96.png',
           'pwa-192x192.png',
           'pwa-512x512.png',
           'pwa-maskable-512x512.png',
@@ -58,6 +59,7 @@ export default defineConfig(() => {
           globPatterns: [
             '**/*.{js,css,html,ico,svg,woff,woff2}',
             'pwa-*.png',
+            'badge-*.png',
             'apple-touch-icon.png',
           ],
           globIgnores: ['**/assets/aistudio/**', 'push-sw.js'],

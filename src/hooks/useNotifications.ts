@@ -86,7 +86,7 @@ export function useNotifications(uid?: string) {
       const options: NotificationOptions & { renotify?: boolean; vibrate?: number[] } = {
         body,
         icon: '/pwa-192x192.png',
-        badge: '/pwa-192x192.png',
+        badge: '/badge-96x96.png',
         tag: tag || 'conect-alert',
         ...(extra?.requireInteraction ? { requireInteraction: true, renotify: true } : {}),
         ...(extra?.vibrate ? { vibrate: extra.vibrate } : {}),
