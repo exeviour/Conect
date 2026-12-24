@@ -706,6 +706,7 @@ export default function App() {
     activeTab === id || (id === 'profile' && activeTab === 'edit');
   const isEdgeToEdge =
     (activeTab === 'home' || activeTab === 'profile' || Boolean(viewProfile)) && !comingSoon;
+  const isInReels = activeTab === 'explore' && !comingSoon && !viewProfile;
   const isInChatThread = activeTab === 'chat' && Boolean(openPeerUid) && !comingSoon && !viewProfile;
 
   return (
@@ -782,7 +783,13 @@ export default function App() {
       <div className="flex-1 flex flex-col min-w-0 h-full">
         <header
           className={`shrink-0 h-14 items-center border-b border-[var(--c-line-subtle)] bg-[var(--c-surface)] px-4 ${
-            isInChatThread ? 'hidden lg:flex justify-center' : isHomeHeader ? 'flex justify-between gap-2' : 'flex justify-center'
+            isInReels
+              ? 'hidden'
+              : isInChatThread
+                ? 'hidden lg:flex justify-center'
+                : isHomeHeader
+                  ? 'flex justify-between gap-2'
+                  : 'flex justify-center'
           }`}
         >
           <h1
