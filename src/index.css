@@ -37,6 +37,8 @@
   --c-warn-text: #6b4e00;
   --c-danger-bg: #fde8e8;
   --c-danger-text: #9b1c1c;
+  --c-tick-read: #0284c7;
+  --c-tick-muted: #5f6f5c;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -65,6 +67,8 @@
     --c-warn-text: #ffe9a0;
     --c-danger-bg: #522727;
     --c-danger-text: #ffb4ab;
+    --c-tick-read: #53bdeb;
+    --c-tick-muted: #a9bfb0;
   }
 }
 

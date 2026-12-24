@@ -58,6 +58,8 @@ export interface PublicProfile {
   offers?: string;
   socialLinks?: string;
   discoverable: boolean;
+  isOnline?: boolean;
+  lastSeenAtMs?: number;
   createdAtMs: number;
   updatedAtMs: number;
 }
@@ -117,6 +119,10 @@ export interface Conversation {
   lastMessage: string;
   lastSenderId: string;
   lastMessageAtMs: number;
+  deliveredAt0Ms?: number;
+  deliveredAt1Ms?: number;
+  readAt0Ms?: number;
+  readAt1Ms?: number;
   createdAtMs: number;
   updatedAtMs: number;
 }

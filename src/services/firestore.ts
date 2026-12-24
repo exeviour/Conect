@@ -42,6 +42,12 @@ function tsToMs(val: unknown): number {
   return Date.now();
 }
 
+function optTsToMs(val: unknown): number {
+  if (val instanceof Timestamp) return val.toMillis();
+  if (typeof val === 'number') return val;
+  return 0;
+}
+
 function mapProfile(data: Record<string, unknown>, id: string): PublicProfile {
   return {
     uid: String(data.uid || id),
@@ -73,6 +79,8 @@ function mapProfile(data: Record<string, unknown>, id: string): PublicProfile {
     offers: typeof data.offers === 'string' ? data.offers : '',
     socialLinks: typeof data.socialLinks === 'string' ? data.socialLinks : '',
     discoverable: Boolean(data.discoverable),
+    isOnline: Boolean(data.isOnline),
+    lastSeenAtMs: optTsToMs(data.lastSeenAt),
     createdAtMs: tsToMs(data.createdAt),
     updatedAtMs: tsToMs(data.updatedAt),
   };
@@ -207,6 +215,8 @@ export async function ensureUserProfile(user: User): Promise<PublicProfile> {
             displayNameLower: cleanName.toLowerCase(),
             avatarUrl: safeAvatar,
             discoverable: true,
+            isOnline: true,
+            lastSeenAt: serverTimestamp(),
             createdAt: serverTimestamp(),
             updatedAt: serverTimestamp(),
           })
@@ -259,6 +269,8 @@ export async function ensureUserProfile(user: User): Promise<PublicProfile> {
         offers: '',
         socialLinks: '',
         discoverable: true,
+        isOnline: true,
+        lastSeenAtMs: now,
         createdAtMs: now,
         updatedAtMs: now,
       };
@@ -428,6 +440,21 @@ export async function updatePrivateUserInfo(
     }
   } catch (err) {
     handleFirestoreError(err, OperationType.UPDATE, path);
+  }
+}
+
+export async function updateUserPresence(uid: string, isOnline: boolean): Promise<void> {
+  if (!uid) return;
+  try {
+    await waitForInFlightEnsure(uid);
+    if (!auth.currentUser || auth.currentUser.uid !== uid) return;
+    await updateDoc(doc(db, 'profiles', uid), {
+      isOnline,
+      lastSeenAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+  } catch {
+    // Ignore transient offline or sign-out presence write errors
   }
 }
 
@@ -828,6 +855,10 @@ export function subscribeConversations(
             lastMessage: String(data.lastMessage || ''),
             lastSenderId: String(data.lastSenderId || ''),
             lastMessageAtMs: tsToMs(data.lastMessageAt),
+            deliveredAt0Ms: optTsToMs(data.deliveredAt0),
+            deliveredAt1Ms: optTsToMs(data.deliveredAt1),
+            readAt0Ms: optTsToMs(data.readAt0),
+            readAt1Ms: optTsToMs(data.readAt1),
             createdAtMs: tsToMs(data.createdAt),
             updatedAtMs: tsToMs(data.updatedAt),
           };
@@ -837,6 +868,25 @@ export function subscribeConversations(
     },
     (err) => handleFirestoreError(err, OperationType.LIST, path)
   );
+}
+
+export async function markConversationReceipt(
+  conversationId: string,
+  participants: [string, string],
+  myUid: string,
+  options: { delivered?: boolean; read?: boolean }
+): Promise<void> {
+  if (!conversationId || !myUid || (!options.delivered && !options.read)) return;
+  const slot = participants[0] === myUid ? '0' : participants[1] === myUid ? '1' : '';
+  if (!slot) return;
+  const patch: Record<string, unknown> = { updatedAt: serverTimestamp() };
+  if (options.delivered) patch[`deliveredAt${slot}`] = serverTimestamp();
+  if (options.read) patch[`readAt${slot}`] = serverTimestamp();
+  try {
+    await updateDoc(doc(db, 'conversations', conversationId), patch);
+  } catch {
+    // Ignore transient offline receipt write errors
+  }
 }
 
 export function subscribeMessages(

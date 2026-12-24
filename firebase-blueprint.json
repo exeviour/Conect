@@ -112,6 +112,13 @@
         "discoverable": {
           "type": "boolean"
         },
+        "isOnline": {
+          "type": "boolean"
+        },
+        "lastSeenAt": {
+          "type": "string",
+          "format": "date-time"
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time"
@@ -453,6 +460,26 @@
         "lastMessageAt": {
           "type": "string",
           "format": "date-time"
+        },
+        "deliveredAt0": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when participants[0] last came online and received messages in this chat."
+        },
+        "deliveredAt1": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when participants[1] last came online and received messages in this chat."
+        },
+        "readAt0": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when participants[0] last opened and read this chat."
+        },
+        "readAt1": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when participants[1] last opened and read this chat."
         },
         "createdAt": {
           "type": "string",

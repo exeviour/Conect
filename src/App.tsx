@@ -26,6 +26,7 @@ import { auth } from './lib/firebase';
 import {
   createCallSession,
   ensureUserProfile,
+  markConversationReceipt,
   sendChatMessage,
   subscribeBookmarks,
   subscribeCalls,
@@ -34,6 +35,7 @@ import {
   subscribeListings,
   subscribePosts,
   subscribeProfiles,
+  updateUserPresence,
 } from './services/firestore';
 import { makePairId } from './services/validation';
 import { Avatar } from './components/Avatar';
@@ -112,6 +114,8 @@ export default function App() {
   const seenConvMsRef = useRef<Map<string, number>>(new Map());
   const seenReqIdsRef = useRef<Set<string>>(new Set());
   const seenCallIdsRef = useRef<Set<string>>(new Set());
+  const deliveredReceiptRef = useRef<Map<string, number>>(new Map());
+  const readReceiptRef = useRef<Map<string, number>>(new Map());
   const convInitRef = useRef(false);
   const reqInitRef = useRef(false);
   const callInitRef = useRef(false);
@@ -300,6 +304,83 @@ export default function App() {
     return () => unsubs.forEach((fn) => fn());
   }, [authReady, uid]);
 
+  // Live online / last-seen presence heartbeat (lightweight 60s tick only while visible)
+  const [isPageVisible, setIsPageVisible] = useState(
+    () => (typeof document === 'undefined' ? true : document.visibilityState === 'visible')
+  );
+  useEffect(() => {
+    if (!authReady || !uid) return;
+    let disposed = false;
+    const isActiveNow = () =>
+      document.visibilityState === 'visible' &&
+      (typeof navigator === 'undefined' || navigator.onLine);
+
+    const setPresence = (online: boolean) => {
+      if (disposed) return;
+      void updateUserPresence(uid, online);
+    };
+
+    setIsPageVisible(document.visibilityState === 'visible');
+    if (isActiveNow()) setPresence(true);
+
+    const heartbeat = window.setInterval(() => {
+      if (isActiveNow()) setPresence(true);
+    }, 60_000);
+
+    const handleVisibility = () => {
+      const visible = document.visibilityState === 'visible';
+      setIsPageVisible(visible);
+      setPresence(visible && (typeof navigator === 'undefined' || navigator.onLine));
+    };
+    const handleOnline = () => {
+      if (document.visibilityState === 'visible') setPresence(true);
+    };
+    const handleOffline = () => {
+      setPresence(false);
+    };
+    const handlePageHide = () => {
+      setPresence(false);
+    };
+
+    document.addEventListener('visibilitychange', handleVisibility);
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+    window.addEventListener('pagehide', handlePageHide);
+    window.addEventListener('beforeunload', handlePageHide);
+
+    return () => {
+      disposed = true;
+      window.clearInterval(heartbeat);
+      document.removeEventListener('visibilitychange', handleVisibility);
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+      window.removeEventListener('pagehide', handlePageHide);
+      window.removeEventListener('beforeunload', handlePageHide);
+    };
+  }, [authReady, uid]);
+
+  // Clear per-user receipt dedup caches when switching accounts
+  useEffect(() => {
+    deliveredReceiptRef.current.clear();
+    readReceiptRef.current.clear();
+  }, [uid]);
+
+  // Mark incoming conversations as delivered while the user is online
+  useEffect(() => {
+    if (!authReady || !uid || !isPageVisible) return;
+    if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+    conversations.forEach((c) => {
+      if (c.lastSenderId === uid || !c.lastMessageAtMs) return;
+      const myDelivered =
+        c.participants[0] === uid ? c.deliveredAt0Ms || 0 : c.deliveredAt1Ms || 0;
+      const lastMarked = deliveredReceiptRef.current.get(c.id) || 0;
+      if (myDelivered < c.lastMessageAtMs && lastMarked < c.lastMessageAtMs) {
+        deliveredReceiptRef.current.set(c.id, c.lastMessageAtMs);
+        void markConversationReceipt(c.id, c.participants, uid, { delivered: true });
+      }
+    });
+  }, [authReady, uid, isPageVisible, conversations]);
+
   const profilesMap = useMemo(() => {
     const map: Record<string, PublicProfile> = {};
     profiles.forEach((p) => {
@@ -337,7 +418,7 @@ export default function App() {
     return incomingCall;
   }, [activeCallId, calls, incomingCall]);
 
-  // Mark active chat conversation as read
+  // Mark active chat conversation as read (locally + cloud read receipt for blue ticks)
   useEffect(() => {
     if (!uid || activeTab !== 'chat' || !openPeerUid) return;
     const convId = makePairId(uid, openPeerUid).id;
@@ -353,7 +434,31 @@ export default function App() {
       }
       return next;
     });
-  }, [uid, activeTab, openPeerUid, conversations]);
+
+    if (
+      conv &&
+      isPageVisible &&
+      conv.lastMessageAtMs > 0 &&
+      (typeof navigator === 'undefined' || navigator.onLine)
+    ) {
+      const myRead =
+        conv.participants[0] === uid ? conv.readAt0Ms || 0 : conv.readAt1Ms || 0;
+      const myDelivered =
+        conv.participants[0] === uid ? conv.deliveredAt0Ms || 0 : conv.deliveredAt1Ms || 0;
+      const lastReadMarked = readReceiptRef.current.get(conv.id) || 0;
+      if (
+        (myRead < conv.lastMessageAtMs || myDelivered < conv.lastMessageAtMs) &&
+        lastReadMarked < conv.lastMessageAtMs
+      ) {
+        readReceiptRef.current.set(conv.id, conv.lastMessageAtMs);
+        deliveredReceiptRef.current.set(conv.id, conv.lastMessageAtMs);
+        void markConversationReceipt(conv.id, conv.participants, uid, {
+          delivered: true,
+          read: true,
+        });
+      }
+    }
+  }, [uid, activeTab, openPeerUid, conversations, isPageVisible]);
 
   // Notify on new incoming messages (skip initial snapshot)
   useEffect(() => {

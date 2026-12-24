@@ -3,6 +3,8 @@ import {
   ArrowDownLeft,
   ArrowLeft,
   ArrowUpRight,
+  Check,
+  CheckCheck,
   MessageCircle,
   Phone,
   Search,
@@ -28,8 +30,71 @@ import {
 } from '../services/firestore';
 import { getFriendlyError } from '../lib/firebase';
 import { makePairId } from '../services/validation';
-import { formatShortDate } from '../utils/storage';
+import {
+  formatChatDayLabel,
+  formatConversationTime,
+  formatLastSeen,
+  formatShortDate,
+  formatTimeHHMM,
+  getDayKey,
+  getMessageTickStatus,
+  getPeerReceiptTimestamps,
+  isProfileOnline,
+  type MessageTickStatus,
+} from '../utils/storage';
 import { Avatar } from './Avatar';
+
+function MessageTicks({ status }: { status: MessageTickStatus }) {
+  if (status === 'read') {
+    return (
+      <CheckCheck
+        aria-label="Read"
+        className="w-4 h-4 shrink-0 text-[var(--c-tick-read)]"
+        strokeWidth={2.25}
+      />
+    );
+  }
+  if (status === 'delivered') {
+    return (
+      <CheckCheck
+        aria-label="Delivered"
+        className="w-4 h-4 shrink-0 text-[var(--c-tick-muted)]"
+        strokeWidth={2.1}
+      />
+    );
+  }
+  return (
+    <Check
+      aria-label="Sent"
+      className="w-3.5 h-3.5 shrink-0 text-[var(--c-tick-muted)]"
+      strokeWidth={2.25}
+    />
+  );
+}
+
+function OnlineAvatar({
+  name,
+  src,
+  size,
+  online,
+}: {
+  name: string;
+  src?: string;
+  size: 'sm' | 'md';
+  online: boolean;
+}) {
+  return (
+    <span className="relative inline-flex shrink-0">
+      <Avatar name={name} src={src} size={size} />
+      {online && (
+        <span
+          aria-label="Online"
+          className="absolute bottom-0 right-0 w-3 h-3 rounded-full bg-[#22c55e] border-2 border-[var(--c-surface)]"
+        />
+      )}
+    </span>
+  );
+}
 
 interface ChatViewProps {
   me: PublicProfile;
@@ -66,7 +131,13 @@ export function ChatView({
   const [callFilter, setCallFilter] = useState<'audio' | 'video'>('audio');
   const [busyId, setBusyId] = useState('');
   const [notice, setNotice] = useState('');
+  const [nowMs, setNowMs] = useState(() => Date.now());
   const bottomRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const id = window.setInterval(() => setNowMs(Date.now()), 30_000);
+    return () => window.clearInterval(id);
+  }, []);
 
   const activeConvId = openPeerUid ? makePairId(me.uid, openPeerUid).id : '';
   const activeConv = activeConvId
@@ -94,6 +165,11 @@ export function ChatView({
     const peer = profilesMap[openPeerUid];
     const peerName = peer?.displayName || 'Conect User';
     const peerAvatar = peer?.avatarUrl;
+    const peerOnline = isProfileOnline(peer, nowMs);
+    const peerLastSeenText = peer?.lastSeenAtMs
+      ? formatLastSeen(peer.lastSeenAtMs, nowMs)
+      : '';
+    const peerReceipts = getPeerReceiptTimestamps(activeConv, openPeerUid);
 
     const handleSend = async () => {
       const t = draft.trim();
@@ -126,10 +202,18 @@ export function ChatView({
               onClick={() => onOpenUser(openPeerUid)}
               className="flex items-center gap-2.5 min-w-0 text-left cursor-pointer"
             >
-              <Avatar name={peerName} src={peerAvatar} size="sm" />
+              <OnlineAvatar name={peerName} src={peerAvatar} size="sm" online={peerOnline} />
               <div className="min-w-0">
                 <p className="text-sm font-semibold text-[var(--c-text)] truncate">{peerName}</p>
-                <p className="text-xs text-[var(--c-text-dim)]">View profile</p>
+                <p
+                  className={`text-xs truncate ${
+                    peerOnline
+                      ? 'text-[var(--c-accent-bright)] font-medium'
+                      : 'text-[var(--c-text-dim)]'
+                  }`}
+                >
+                  {peerOnline ? 'online' : peerLastSeenText || 'View profile'}
+                </p>
               </div>
             </button>
           </div>
@@ -162,18 +246,46 @@ export function ChatView({
               Say hello to start chatting live with {peerName}.
             </p>
           ) : (
-            messages.map((m) => (
-              <div
-                key={m.id}
-                className={`max-w-[80%] w-fit px-3.5 py-2.5 rounded-2xl text-sm whitespace-pre-wrap break-words ${
-                  m.senderId === me.uid
-                    ? 'ml-auto bg-[var(--c-accent-soft2)] text-[var(--c-accent-bubble-text)]'
-                    : 'bg-[var(--c-raised)] text-[var(--c-text)]'
-                }`}
-              >
-                {m.text}
-              </div>
-            ))
+            messages.map((m, idx) => {
+              const mine = m.senderId === me.uid;
+              const prevDayKey = idx > 0 ? getDayKey(messages[idx - 1].createdAtMs) : '';
+              const curDayKey = getDayKey(m.createdAtMs);
+              const showDayHeader = idx === 0 || curDayKey !== prevDayKey;
+              const tickStatus = mine
+                ? getMessageTickStatus({
+                    sentAtMs: m.createdAtMs,
+                    peerDeliveredAtMs: peerReceipts.deliveredAtMs,
+                    peerReadAtMs: peerReceipts.readAtMs,
+                    peerOnline,
+                    peerLastSeenAtMs: peer?.lastSeenAtMs || 0,
+                  })
+                : null;
+
+              return (
+                <div key={m.id} className="space-y-2">
+                  {showDayHeader && (
+                    <div className="flex justify-center py-1">
+                      <span className="px-3 py-0.5 rounded-full bg-[var(--c-surface)] border border-[var(--c-line-subtle)] text-[11px] font-medium text-[var(--c-text-muted)]">
+                        {formatChatDayLabel(m.createdAtMs, nowMs)}
+                      </span>
+                    </div>
+                  )}
+                  <div
+                    className={`flow-root max-w-[82%] w-fit px-3 py-2 rounded-2xl text-sm whitespace-pre-wrap break-words ${
+                      mine
+                        ? 'ml-auto rounded-tr-sm bg-[var(--c-accent-soft2)] text-[var(--c-accent-bubble-text)]'
+                        : 'rounded-tl-sm bg-[var(--c-raised)] text-[var(--c-text)]'
+                    }`}
+                  >
+                    <span>{m.text}</span>
+                    <span className="inline-flex items-center gap-1 ml-2.5 float-right translate-y-[3px] text-[11px] leading-none text-[var(--c-tick-muted)] tabular-nums select-none pt-0.5">
+                      <span>{formatTimeHHMM(m.createdAtMs)}</span>
+                      {tickStatus && <MessageTicks status={tickStatus} />}
+                    </span>
+                  </div>
+                </div>
+              );
+            })
           )}
           <div ref={bottomRef} />
         </div>
@@ -232,15 +344,31 @@ export function ChatView({
     (p) => !connectedUids.has(p.uid) && matchName(p.displayName)
   );
 
-  const messagePeers = new Map<string, { peerUid: string; subtitle: string; lastAt: number }>();
+  const messagePeers = new Map<
+    string,
+    { peerUid: string; subtitle: string; lastAt: number; tickStatus: MessageTickStatus | null }
+  >();
   conversations.forEach((c) => {
     const pid = otherPeer(c.participants);
-    const name = profilesMap[pid]?.displayName || 'Conect User';
+    const peer = profilesMap[pid];
+    const name = peer?.displayName || 'Conect User';
     if (!matchName(name)) return;
+    const isMine = c.lastSenderId === me.uid;
+    const receipts = getPeerReceiptTimestamps(c, pid);
+    const tickStatus = isMine
+      ? getMessageTickStatus({
+          sentAtMs: c.lastMessageAtMs,
+          peerDeliveredAtMs: receipts.deliveredAtMs,
+          peerReadAtMs: receipts.readAtMs,
+          peerOnline: isProfileOnline(peer, nowMs),
+          peerLastSeenAtMs: peer?.lastSeenAtMs || 0,
+        })
+      : null;
     messagePeers.set(pid, {
       peerUid: pid,
-      subtitle: `${c.lastSenderId === me.uid ? 'You: ' : ''}${c.lastMessage}`,
+      subtitle: c.lastMessage,
       lastAt: c.lastMessageAtMs,
+      tickStatus,
     });
   });
   friendProfiles.forEach(({ profile }) => {
@@ -249,6 +377,7 @@ export function ChatView({
         peerUid: profile.uid,
         subtitle: 'Tap to start chatting',
         lastAt: 0,
+        tickStatus: null,
       });
     }
   });
@@ -325,9 +454,11 @@ export function ChatView({
               </button>
             </div>
           ) : (
-            sortedMessageList.map(({ peerUid, subtitle }) => {
+            sortedMessageList.map(({ peerUid, subtitle, lastAt, tickStatus }) => {
               const peer = profilesMap[peerUid];
               const name = peer?.displayName || 'Conect User';
+              const online = isProfileOnline(peer, nowMs);
+              const timeLabel = formatConversationTime(lastAt, nowMs);
               return (
                 <div
                   key={peerUid}
@@ -339,15 +470,25 @@ export function ChatView({
                     aria-label={`View ${name}'s profile`}
                     className="shrink-0 cursor-pointer rounded-full"
                   >
-                    <Avatar name={name} src={peer?.avatarUrl} size="md" />
+                    <OnlineAvatar name={name} src={peer?.avatarUrl} size="md" online={online} />
                   </button>
                   <button
                     type="button"
                     onClick={() => onOpenPeer(peerUid)}
                     className="flex-1 min-w-0 text-left cursor-pointer"
                   >
-                    <p className="text-sm font-semibold text-[var(--c-text)] truncate">{name}</p>
-                    <p className="text-xs text-[var(--c-text-dim)] truncate">{subtitle}</p>
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="text-sm font-semibold text-[var(--c-text)] truncate">{name}</p>
+                      {timeLabel && (
+                        <span className="text-[11px] text-[var(--c-text-dim)] tabular-nums shrink-0">
+                          {timeLabel}
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-xs text-[var(--c-text-dim)] truncate flex items-center gap-1 mt-0.5">
+                      {tickStatus && <MessageTicks status={tickStatus} />}
+                      <span className="truncate">{subtitle}</span>
+                    </p>
                   </button>
                   <button
                     type="button"
@@ -412,7 +553,12 @@ export function ChatView({
                       onClick={() => onOpenUser(profile.uid)}
                       className="shrink-0 cursor-pointer rounded-full"
                     >
-                      <Avatar name={profile.displayName} src={profile.avatarUrl} size="md" />
+                      <OnlineAvatar
+                        name={profile.displayName}
+                        src={profile.avatarUrl}
+                        size="md"
+                        online={isProfileOnline(profile, nowMs)}
+                      />
                     </button>
                     <button
                       type="button"
@@ -422,7 +568,19 @@ export function ChatView({
                       <p className="text-sm font-semibold text-[var(--c-text)] truncate">
                         {profile.displayName}
                       </p>
-                      <p className="text-xs text-[var(--c-text-dim)]">Friend</p>
+                      <p
+                        className={`text-xs truncate ${
+                          isProfileOnline(profile, nowMs)
+                            ? 'text-[var(--c-accent-bright)] font-medium'
+                            : 'text-[var(--c-text-dim)]'
+                        }`}
+                      >
+                        {isProfileOnline(profile, nowMs)
+                          ? 'online'
+                          : profile.lastSeenAtMs
+                            ? formatLastSeen(profile.lastSeenAtMs, nowMs)
+                            : 'Friend'}
+                      </p>
                     </button>
                     <button
                       type="button"
@@ -561,13 +719,28 @@ export function ChatView({
                     onClick={() => onOpenUser(profile.uid)}
                     className="flex items-center gap-3 w-full text-left cursor-pointer"
                   >
-                    <Avatar name={profile.displayName} src={profile.avatarUrl} size="md" />
+                    <OnlineAvatar
+                      name={profile.displayName}
+                      src={profile.avatarUrl}
+                      size="md"
+                      online={isProfileOnline(profile, nowMs)}
+                    />
                     <div className="min-w-0">
                       <p className="text-sm font-semibold text-[var(--c-text)] truncate">
                         {profile.displayName}
                       </p>
-                      <p className="text-xs text-[var(--c-text-dim)] truncate">
-                        {profile.city || profile.bio || 'Connected on Conect'}
+                      <p
+                        className={`text-xs truncate ${
+                          isProfileOnline(profile, nowMs)
+                            ? 'text-[var(--c-accent-bright)] font-medium'
+                            : 'text-[var(--c-text-dim)]'
+                        }`}
+                      >
+                        {isProfileOnline(profile, nowMs)
+                          ? 'online'
+                          : profile.lastSeenAtMs
+                            ? formatLastSeen(profile.lastSeenAtMs, nowMs)
+                            : profile.city || profile.bio || 'Connected on Conect'}
                       </p>
                     </div>
                   </button>

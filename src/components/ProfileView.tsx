@@ -32,6 +32,7 @@ import {
   sendFriendRequest,
   updatePrivateUserInfo,
   updatePublicProfile,
+  updateUserPresence,
 } from '../services/firestore';
 import { uploadMediaFile } from '../services/media';
 import { getPersonInitial } from '../utils/storage';
@@ -605,7 +606,12 @@ export function ProfileView({
 
             <button
               type="button"
-              onClick={() => void signOut(auth)}
+              onClick={() => {
+                void (async () => {
+                  await updateUserPresence(me.uid, false);
+                  await signOut(auth);
+                })();
+              }}
               className="w-full h-11 rounded-xl bg-[var(--c-raised)] hover:bg-[var(--c-line)] text-[var(--c-text)] text-sm font-semibold inline-flex items-center justify-center gap-2 cursor-pointer"
             >
               <LogOut className="w-4 h-4" />

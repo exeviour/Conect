@@ -84,12 +84,14 @@ service cloud.firestore {
           'uid', 'displayName', 'displayNameLower', 'avatarUrl', 'coverUrl', 'bio', 'pinned',
           'category', 'pageType', 'city', 'hometown', 'work', 'school', 'university', 'hobbies',
           'music', 'tv', 'films', 'games', 'sports', 'places', 'links', 'groups', 'offers',
-          'socialLinks', 'discoverable', 'createdAt', 'updatedAt'
+          'socialLinks', 'discoverable', 'isOnline', 'lastSeenAt', 'createdAt', 'updatedAt'
         ])
         && data.uid is string && data.uid == uid && isValidId(data.uid)
         && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80
         && data.displayNameLower is string && data.displayNameLower.size() >= 1 && data.displayNameLower.size() <= 80
         && data.discoverable is bool
+        && (!('isOnline' in data) || data.isOnline is bool)
+        && (!('lastSeenAt' in data) || data.lastSeenAt is timestamp)
         && data.createdAt is timestamp
         && data.updatedAt is timestamp
         && optStr(data, 'avatarUrl', 350000)
@@ -224,11 +226,19 @@ service cloud.firestore {
 
     function isValidConversation(data) {
       return data.keys().hasAll(['participants', 'lastMessage', 'lastSenderId', 'lastMessageAt', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['participants', 'lastMessage', 'lastSenderId', 'lastMessageAt', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'participants', 'lastMessage', 'lastSenderId', 'lastMessageAt',
+          'deliveredAt0', 'deliveredAt1', 'readAt0', 'readAt1',
+          'createdAt', 'updatedAt'
+        ])
         && isValidPair(data.participants)
         && data.lastMessage is string && data.lastMessage.size() <= 2000
         && data.lastSenderId is string && isValidId(data.lastSenderId)
         && data.lastMessageAt is timestamp
+        && (!('deliveredAt0' in data) || data.deliveredAt0 is timestamp)
+        && (!('deliveredAt1' in data) || data.deliveredAt1 is timestamp)
+        && (!('readAt0' in data) || data.readAt0 is timestamp)
+        && (!('readAt1' in data) || data.readAt1 is timestamp)
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -305,6 +315,7 @@ service cloud.firestore {
         && request.auth.uid == uid
         && isValidPublicProfile(incoming(), uid)
         && incoming().discoverable == true
+        && (!('lastSeenAt' in incoming()) || incoming().lastSeenAt == request.time)
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
       allow update: if isVerified()
@@ -314,12 +325,22 @@ service cloud.firestore {
         && incoming().uid == existing().uid
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
-        && incoming().diff(existing()).affectedKeys().hasOnly([
-          'displayName', 'displayNameLower', 'avatarUrl', 'coverUrl', 'bio', 'pinned',
-          'category', 'pageType', 'city', 'hometown', 'work', 'school', 'university',
-          'hobbies', 'music', 'tv', 'films', 'games', 'sports', 'places', 'links',
-          'groups', 'offers', 'socialLinks', 'discoverable', 'updatedAt'
-        ]);
+        && (
+          // Action: Update presence heartbeat / online status
+          (incoming().diff(existing()).affectedKeys().hasOnly(['isOnline', 'lastSeenAt', 'updatedAt'])
+            && (!incoming().diff(existing()).affectedKeys().hasAny(['lastSeenAt'])
+              || incoming().lastSeenAt == request.time))
+          ||
+          // Action: Owner edits public profile fields
+          (incoming().diff(existing()).affectedKeys().hasOnly([
+            'displayName', 'displayNameLower', 'avatarUrl', 'coverUrl', 'bio', 'pinned',
+            'category', 'pageType', 'city', 'hometown', 'work', 'school', 'university',
+            'hobbies', 'music', 'tv', 'films', 'games', 'sports', 'places', 'links',
+            'groups', 'offers', 'socialLinks', 'discoverable', 'isOnline', 'lastSeenAt', 'updatedAt'
+          ])
+            && (!incoming().diff(existing()).affectedKeys().hasAny(['lastSeenAt'])
+              || incoming().lastSeenAt == request.time))
+        );
       allow delete: if false;
     }
 
@@ -533,6 +554,10 @@ service cloud.firestore {
         && request.auth.uid in incoming().participants
         && incoming().lastSenderId == request.auth.uid
         && incoming().lastMessageAt == request.time
+        && !('deliveredAt0' in incoming())
+        && !('deliveredAt1' in incoming())
+        && !('readAt0' in incoming())
+        && !('readAt1' in incoming())
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
       allow update: if isVerified()
@@ -542,12 +567,31 @@ service cloud.firestore {
         && request.auth.uid in existing().participants
         && incoming().participants == existing().participants
         && incoming().createdAt == existing().createdAt
-        && incoming().lastSenderId == request.auth.uid
-        && incoming().lastMessageAt == request.time
         && incoming().updatedAt == request.time
-        && incoming().diff(existing()).affectedKeys().hasOnly([
-          'lastMessage', 'lastSenderId', 'lastMessageAt', 'updatedAt'
-        ]);
+        && (
+          // Action: Participant sends a new message
+          (incoming().lastSenderId == request.auth.uid
+            && incoming().lastMessageAt == request.time
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'lastMessage', 'lastSenderId', 'lastMessageAt', 'updatedAt'
+            ]))
+          ||
+          // Action: Participant 0 records delivery / read receipt
+          (request.auth.uid == existing().participants[0]
+            && incoming().diff(existing()).affectedKeys().hasOnly(['deliveredAt0', 'readAt0', 'updatedAt'])
+            && (!incoming().diff(existing()).affectedKeys().hasAny(['deliveredAt0'])
+              || incoming().deliveredAt0 == request.time)
+            && (!incoming().diff(existing()).affectedKeys().hasAny(['readAt0'])
+              || incoming().readAt0 == request.time))
+          ||
+          // Action: Participant 1 records delivery / read receipt
+          (request.auth.uid == existing().participants[1]
+            && incoming().diff(existing()).affectedKeys().hasOnly(['deliveredAt1', 'readAt1', 'updatedAt'])
+            && (!incoming().diff(existing()).affectedKeys().hasAny(['deliveredAt1'])
+              || incoming().deliveredAt1 == request.time)
+            && (!incoming().diff(existing()).affectedKeys().hasAny(['readAt1'])
+              || incoming().readAt1 == request.time))
+        );
       allow delete: if false;
 
       match /messages/{messageId} {
