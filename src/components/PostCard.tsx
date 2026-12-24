@@ -180,14 +180,14 @@ export function PostCard({ post, me, authorProfile, isSaved, onOpenUser }: PostC
   };
 
   return (
-    <article className="bg-[#202124] rounded-none sm:rounded-2xl py-3.5 sm:py-4 border-y border-x-0 sm:border-x border-[#34373c]/80">
+    <article className="bg-[var(--c-surface)] rounded-none sm:rounded-2xl py-3.5 sm:py-4 border-y border-x-0 sm:border-x border-[var(--c-line)]/80">
       <div className="flex items-center justify-between gap-2 mb-2.5 px-3.5 sm:px-4">
         <div className="flex items-center gap-3 min-w-0">
           <button
             type="button"
             onClick={() => onOpenUser(post.authorId)}
             aria-label={`Open ${authorName}'s profile`}
-            className="shrink-0 rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6cc85a] cursor-pointer"
+            className="shrink-0 rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--c-accent-bright)] cursor-pointer"
           >
             <Avatar name={authorName} src={authorAvatar} size="sm" />
           </button>
@@ -195,11 +195,11 @@ export function PostCard({ post, me, authorProfile, isSaved, onOpenUser }: PostC
             <button
               type="button"
               onClick={() => onOpenUser(post.authorId)}
-              className="block text-sm font-semibold text-[#e8e9eb] hover:underline truncate cursor-pointer"
+              className="block text-sm font-semibold text-[var(--c-text)] hover:underline truncate cursor-pointer"
             >
               {authorName}
             </button>
-            <p className="text-xs text-[#9aa0a6]">{formatShortDate(post.createdAtMs)}</p>
+            <p className="text-xs text-[var(--c-text-dim)]">{formatShortDate(post.createdAtMs)}</p>
           </div>
         </div>
 
@@ -212,7 +212,7 @@ export function PostCard({ post, me, authorProfile, isSaved, onOpenUser }: PostC
             className={`w-9 h-9 rounded-full flex items-center justify-center cursor-pointer transition-colors ${
               confirmDelete
                 ? 'bg-[#c62828] text-white'
-                : 'text-[#9aa0a6] hover:bg-[#2a2c30] hover:text-white'
+                : 'text-[var(--c-text-dim)] hover:bg-[var(--c-raised)] hover:text-[var(--c-text-strong)]'
             }`}
           >
             <Trash2 className="w-4 h-4" />
@@ -224,7 +224,7 @@ export function PostCard({ post, me, authorProfile, isSaved, onOpenUser }: PostC
         <div className="px-3.5 sm:px-4">
           <p
             ref={textRef}
-            className={`text-[15px] leading-relaxed text-[#e8e9eb] break-words ${
+            className={`text-[15px] leading-relaxed text-[var(--c-text)] break-words ${
               expanded ? 'whitespace-pre-wrap' : 'truncate'
             }`}
           >
@@ -234,7 +234,7 @@ export function PostCard({ post, me, authorProfile, isSaved, onOpenUser }: PostC
             <button
               type="button"
               onClick={() => setExpanded((e) => !e)}
-              className="mt-0.5 text-sm font-semibold text-[#9fe08f] hover:underline cursor-pointer"
+              className="mt-0.5 text-sm font-semibold text-[var(--c-accent-text)] hover:underline cursor-pointer"
             >
               {expanded ? 'Show less' : 'Show more'}
             </button>
@@ -255,7 +255,7 @@ export function PostCard({ post, me, authorProfile, isSaved, onOpenUser }: PostC
               </div>
             ))}
           </div>
-          <p className="mt-1.5 px-3.5 sm:px-4 text-xs text-[#9aa0a6] tabular-nums">
+          <p className="mt-1.5 px-3.5 sm:px-4 text-xs text-[var(--c-text-dim)] tabular-nums">
             {slideIdx + 1} / {post.media.length} · swipe for more
           </p>
         </div>
@@ -265,17 +265,17 @@ export function PostCard({ post, me, authorProfile, isSaved, onOpenUser }: PostC
         </div>
       ) : null}
 
-      <div className="flex items-center justify-between border-t border-[#34373c] mt-3 pt-1.5 px-2 sm:px-3">
+      <div className="flex items-center justify-between border-t border-[var(--c-line)] mt-3 pt-1.5 px-2 sm:px-3">
         <button
           type="button"
           onClick={() => void handleLike()}
           aria-label="Like"
           title="Like"
           className={`flex items-center gap-1.5 min-h-[40px] px-3 rounded-lg text-sm font-medium transition-colors cursor-pointer ${
-            liked ? 'text-[#6cc85a]' : 'text-[#b0b3b8] hover:bg-[#2a2c30]'
+            liked ? 'text-[var(--c-accent-bright)]' : 'text-[var(--c-text-muted)] hover:bg-[var(--c-raised)]'
           }`}
         >
-          <ThumbsUp className={`w-5 h-5 ${liked ? 'fill-[#6cc85a]/25' : ''}`} />
+          <ThumbsUp className={`w-5 h-5 ${liked ? 'fill-[var(--c-accent-bright)]/25' : ''}`} />
           <span className="tabular-nums">{post.likesCount}</span>
         </button>
 
@@ -284,7 +284,7 @@ export function PostCard({ post, me, authorProfile, isSaved, onOpenUser }: PostC
           onClick={() => setCommentsOpen((o) => !o)}
           aria-label="Comment"
           title="Comment"
-          className="flex items-center gap-1.5 min-h-[40px] px-3 rounded-lg text-sm font-medium text-[#b0b3b8] hover:bg-[#2a2c30] transition-colors cursor-pointer"
+          className="flex items-center gap-1.5 min-h-[40px] px-3 rounded-lg text-sm font-medium text-[var(--c-text-muted)] hover:bg-[var(--c-raised)] transition-colors cursor-pointer"
         >
           <MessageCircle className="w-5 h-5" />
           <span className="tabular-nums">{post.commentsCount}</span>
@@ -295,7 +295,7 @@ export function PostCard({ post, me, authorProfile, isSaved, onOpenUser }: PostC
           onClick={() => void handleShare()}
           aria-label="Share"
           title="Share"
-          className="flex items-center gap-1.5 min-h-[40px] px-3 rounded-lg text-sm font-medium text-[#b0b3b8] hover:bg-[#2a2c30] transition-colors cursor-pointer"
+          className="flex items-center gap-1.5 min-h-[40px] px-3 rounded-lg text-sm font-medium text-[var(--c-text-muted)] hover:bg-[var(--c-raised)] transition-colors cursor-pointer"
         >
           <Share2 className="w-5 h-5" />
           <span className="tabular-nums">{post.sharesCount}</span>
@@ -307,22 +307,22 @@ export function PostCard({ post, me, authorProfile, isSaved, onOpenUser }: PostC
           aria-label="Save post"
           title="Save post"
           className={`flex items-center justify-center min-h-[40px] min-w-[40px] px-2.5 rounded-lg transition-colors cursor-pointer ${
-            isSaved ? 'text-[#6cc85a]' : 'text-[#b0b3b8] hover:bg-[#2a2c30]'
+            isSaved ? 'text-[var(--c-accent-bright)]' : 'text-[var(--c-text-muted)] hover:bg-[var(--c-raised)]'
           }`}
         >
-          <Bookmark className={`w-5 h-5 ${isSaved ? 'fill-[#6cc85a]/25' : ''}`} />
+          <Bookmark className={`w-5 h-5 ${isSaved ? 'fill-[var(--c-accent-bright)]/25' : ''}`} />
         </button>
       </div>
 
-      {feedback && <p className="mt-1.5 px-3.5 sm:px-4 text-xs text-[#9fe08f]">{feedback}</p>}
+      {feedback && <p className="mt-1.5 px-3.5 sm:px-4 text-xs text-[var(--c-accent-text)]">{feedback}</p>}
 
       {commentsOpen && (
-        <div className="mt-3 pt-2.5 px-3.5 sm:px-4 border-t border-[#34373c]/60 space-y-2">
+        <div className="mt-3 pt-2.5 px-3.5 sm:px-4 border-t border-[var(--c-line)]/60 space-y-2">
           {comments.length === 0 ? (
-            <p className="text-xs text-[#9aa0a6]">No comments yet.</p>
+            <p className="text-xs text-[var(--c-text-dim)]">No comments yet.</p>
           ) : (
             comments.map((m) => (
-              <div key={m.id} className="bg-[#2a2c30] rounded-xl px-3 py-2 text-sm text-[#e8e9eb]">
+              <div key={m.id} className="bg-[var(--c-raised)] rounded-xl px-3 py-2 text-sm text-[var(--c-text)]">
                 <button
                   type="button"
                   onClick={() => onOpenUser(m.authorId)}
@@ -330,7 +330,7 @@ export function PostCard({ post, me, authorProfile, isSaved, onOpenUser }: PostC
                 >
                   {m.authorName}
                 </button>
-                <span className="text-[#d0d3d8]">{m.text}</span>
+                <span className="text-[var(--c-text-soft)]">{m.text}</span>
               </div>
             ))
           )}
@@ -344,7 +344,7 @@ export function PostCard({ post, me, authorProfile, isSaved, onOpenUser }: PostC
               }}
               placeholder="Write a comment"
               aria-label="Write a comment"
-              className="flex-1 min-w-0 h-10 px-3.5 rounded-lg bg-[#2a2c30] border border-[#3d4147] text-sm text-[#e8e9eb] placeholder:text-[#9aa0a6] focus:outline-none focus:border-[#6cc85a]"
+              className="flex-1 min-w-0 h-10 px-3.5 rounded-lg bg-[var(--c-raised)] border border-[var(--c-line-input)] text-sm text-[var(--c-text)] placeholder:text-[var(--c-text-dim)] focus:outline-none focus:border-[var(--c-accent-bright)]"
             />
             <button
               type="button"

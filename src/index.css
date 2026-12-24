@@ -4,12 +4,68 @@
   --font-sans: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
   --color-pamwe: #1c7c0f;
   --color-pamwe-hover: #229613;
-  --color-pamwe-soft: #1f3a1a;
-  --color-pamwe-tint: #9fe08f;
-  --color-canvas: #141516;
-  --color-surface: #202124;
-  --color-surface-raised: #2a2c30;
-  --color-line: #34373c;
+  --color-pamwe-soft: var(--c-accent-soft);
+  --color-pamwe-tint: var(--c-accent-text);
+  --color-canvas: var(--c-canvas);
+  --color-surface: var(--c-surface);
+  --color-surface-raised: var(--c-raised);
+  --color-line: var(--c-line);
+}
+
+:root {
+  color-scheme: light;
+  --c-canvas: #f2f4f6;
+  --c-sidebar: #f7f8fa;
+  --c-surface: #ffffff;
+  --c-raised: #eceff2;
+  --c-raised-hover: #e1e5ea;
+  --c-line: #d6dbe1;
+  --c-line-input: #c6cdd6;
+  --c-line-subtle: #e2e6eb;
+  --c-border-hover: #b6bec9;
+  --c-text: #16181c;
+  --c-text-strong: #0d0f12;
+  --c-text-muted: #525964;
+  --c-text-dim: #656d78;
+  --c-text-soft: #434a54;
+  --c-accent-soft: #e6f4e2;
+  --c-accent-soft2: #dcf0d7;
+  --c-accent-text: #176c0b;
+  --c-accent-bright: #1c7c0f;
+  --c-accent-bubble-text: #14500c;
+  --c-warn-bg: #fff3c4;
+  --c-warn-text: #6b4e00;
+  --c-danger-bg: #fde8e8;
+  --c-danger-text: #9b1c1c;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --c-canvas: #141516;
+    --c-sidebar: #1a1b1d;
+    --c-surface: #202124;
+    --c-raised: #2a2c30;
+    --c-raised-hover: #3a3d42;
+    --c-line: #34373c;
+    --c-line-input: #3d4147;
+    --c-line-subtle: #2b2e33;
+    --c-border-hover: #4a4d54;
+    --c-text: #e8e9eb;
+    --c-text-strong: #ffffff;
+    --c-text-muted: #b0b3b8;
+    --c-text-dim: #9aa0a6;
+    --c-text-soft: #d0d3d8;
+    --c-accent-soft: #1f3a1a;
+    --c-accent-soft2: #1f4a1a;
+    --c-accent-text: #9fe08f;
+    --c-accent-bright: #6cc85a;
+    --c-accent-bubble-text: #e8f6e4;
+    --c-warn-bg: #4a3f10;
+    --c-warn-text: #ffe9a0;
+    --c-danger-bg: #522727;
+    --c-danger-text: #ffb4ab;
+  }
 }
 
 @layer base {
@@ -17,14 +73,14 @@
   body,
   #root {
     height: 100%;
-    background-color: #141516;
-    color: #e8e9eb;
+    background-color: var(--c-canvas);
+    color: var(--c-text);
     font-family: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
   }
 
   * {
     scrollbar-width: thin;
-    scrollbar-color: #34373c transparent;
+    scrollbar-color: var(--c-line) transparent;
   }
 }
 

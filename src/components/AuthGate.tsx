@@ -99,14 +99,14 @@ export function AuthGate() {
   };
 
   return (
-    <div className="min-h-dvh bg-[#141516] text-[#e8e9eb] flex flex-col items-center justify-center px-5 py-10">
+    <div className="min-h-dvh bg-[var(--c-canvas)] text-[var(--c-text)] flex flex-col items-center justify-center px-5 py-10">
       <div className="w-full max-w-md space-y-8">
         <div className="text-center space-y-3">
           <div className="w-16 h-16 mx-auto rounded-2xl bg-[#1c7c0f] flex items-center justify-center shadow-lg">
             <img src="/icon.svg" alt="Conect" className="w-16 h-16 rounded-2xl" />
           </div>
-          <h1 className="text-3xl font-extrabold tracking-tight text-[#9fe08f]">Conect</h1>
-          <p className="text-sm text-[#b0b3b8] max-w-xs mx-auto leading-relaxed">
+          <h1 className="text-3xl font-extrabold tracking-tight text-[var(--c-accent-text)]">Conect</h1>
+          <p className="text-sm text-[var(--c-text-muted)] max-w-xs mx-auto leading-relaxed">
             Share feeds and reels, find friends, message and call live, and buy or sell with real people across devices.
           </p>
         </div>
@@ -120,12 +120,12 @@ export function AuthGate() {
           ].map(({ icon: Icon, label }) => (
             <div
               key={label}
-              className="bg-[#202124] border border-[#34373c]/80 rounded-2xl p-3.5 flex items-center gap-2.5"
+              className="bg-[var(--c-surface)] border border-[var(--c-line)]/80 rounded-2xl p-3.5 flex items-center gap-2.5"
             >
-              <span className="w-9 h-9 rounded-xl bg-[#1f3a1a] text-[#9fe08f] flex items-center justify-center shrink-0">
+              <span className="w-9 h-9 rounded-xl bg-[var(--c-accent-soft)] text-[var(--c-accent-text)] flex items-center justify-center shrink-0">
                 <Icon className="w-4 h-4" />
               </span>
-              <span className="text-xs font-semibold text-[#e8e9eb]">{label}</span>
+              <span className="text-xs font-semibold text-[var(--c-text)]">{label}</span>
             </div>
           ))}
         </div>
@@ -147,7 +147,7 @@ export function AuthGate() {
           </button>
 
           {error && (
-            <p className="text-xs text-[#ffe9a0] bg-[#4a3f10] rounded-xl px-3.5 py-2.5 text-center leading-relaxed">
+            <p className="text-xs text-[var(--c-warn-text)] bg-[var(--c-warn-bg)] rounded-xl px-3.5 py-2.5 text-center leading-relaxed">
               {error}
             </p>
           )}
@@ -157,7 +157,7 @@ export function AuthGate() {
               type="button"
               onClick={handleRedirectSignIn}
               disabled={busy}
-              className="w-full h-10 rounded-xl bg-[#202124] hover:bg-[#2c2f34] border border-[#34373c] disabled:opacity-60 text-[#e8e9eb] text-xs font-semibold transition-colors cursor-pointer"
+              className="w-full h-10 rounded-xl bg-[var(--c-surface)] hover:bg-[#2c2f34] border border-[var(--c-line)] disabled:opacity-60 text-[var(--c-text)] text-xs font-semibold transition-colors cursor-pointer"
             >
               Sign in with redirect instead
             </button>
@@ -167,12 +167,12 @@ export function AuthGate() {
             <PWAInstallButton variant="header" />
           </div>
 
-          <div className="flex items-center justify-center gap-3 pt-1 text-xs text-[#9aa0a6]">
-            <a href="/privacy" className="hover:text-[#9fe08f] transition-colors">
+          <div className="flex items-center justify-center gap-3 pt-1 text-xs text-[var(--c-text-dim)]">
+            <a href="/privacy" className="hover:text-[var(--c-accent-text)] transition-colors">
               Privacy Policy
             </a>
             <span aria-hidden="true">·</span>
-            <a href="/terms" className="hover:text-[#9fe08f] transition-colors">
+            <a href="/terms" className="hover:text-[var(--c-accent-text)] transition-colors">
               Terms of Service
             </a>
           </div>

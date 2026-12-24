@@ -191,9 +191,9 @@ export default function App() {
     }
   }, [navKey]);
 
-  // Auth readiness gate
+  // Auth readiness gate (render immediately from Auth cache; sync Firestore profile in parallel)
   useEffect(() => {
-    const unsub = onAuthStateChanged(auth, async (user) => {
+    const unsub = onAuthStateChanged(auth, (user) => {
       setFbUser(user);
       if (!user) {
         setMe(null);
@@ -208,14 +208,56 @@ export default function App() {
         setAuthReady(true);
         return;
       }
-      try {
-        const profile = await ensureUserProfile(user);
-        setMe(profile);
-      } catch (err) {
-        console.error('Failed to bootstrap profile:', err);
-      } finally {
-        setAuthReady(true);
-      }
+
+      const displayName = (
+        user.displayName ||
+        user.email?.split('@')[0] ||
+        'Conect User'
+      ).trim().slice(0, 80);
+
+      setMe((prev) =>
+        prev && prev.uid === user.uid
+          ? prev
+          : {
+              uid: user.uid,
+              displayName,
+              displayNameLower: displayName.toLowerCase(),
+              avatarUrl: user.photoURL || '',
+              coverUrl: '',
+              bio: '',
+              pinned: '',
+              category: '',
+              pageType: '',
+              city: '',
+              hometown: '',
+              work: '',
+              school: '',
+              university: '',
+              hobbies: '',
+              music: '',
+              tv: '',
+              films: '',
+              games: '',
+              sports: '',
+              places: '',
+              links: '',
+              groups: '',
+              offers: '',
+              socialLinks: '',
+              discoverable: true,
+              createdAtMs: 0,
+              updatedAtMs: 0,
+            }
+      );
+      setAuthReady(true);
+
+      void ensureUserProfile(user)
+        .then((profile) => {
+          setMe((prev) => (prev && prev.uid === user.uid ? profile : prev));
+        })
+        .catch((err) => {
+          console.error('Failed to bootstrap profile:', err);
+        });
     });
     return unsub;
   }, []);
@@ -390,9 +432,9 @@ export default function App() {
 
   if (!authReady || (fbUser && !me)) {
     return (
-      <div className="min-h-dvh bg-[#141516] text-[#e8e9eb] flex flex-col items-center justify-center gap-3">
-        <Loader2 className="w-7 h-7 text-[#9fe08f] animate-spin" />
-        <p className="text-sm text-[#9aa0a6]">Loading Conect...</p>
+      <div className="min-h-dvh bg-[var(--c-canvas)] text-[var(--c-text)] flex flex-col items-center justify-center gap-3">
+        <Loader2 className="w-7 h-7 text-[var(--c-accent-text)] animate-spin" />
+        <p className="text-sm text-[var(--c-text-dim)]">Loading Conect...</p>
       </div>
     );
   }
@@ -523,13 +565,13 @@ export default function App() {
   const isInChatThread = activeTab === 'chat' && Boolean(openPeerUid) && !comingSoon && !viewProfile;
 
   return (
-    <div className="min-h-dvh h-dvh flex bg-[#141516] text-[#e8e9eb]">
+    <div className="min-h-dvh h-dvh flex bg-[var(--c-canvas)] text-[var(--c-text)]">
       {/* Desktop sidebar */}
-      <aside className="hidden lg:flex flex-col w-64 shrink-0 border-r border-[#2b2e33] bg-[#1a1b1d] p-4">
+      <aside className="hidden lg:flex flex-col w-64 shrink-0 border-r border-[var(--c-line-subtle)] bg-[var(--c-sidebar)] p-4">
         <button
           type="button"
           onClick={() => navigate('home')}
-          className="text-left px-3 py-2 mb-6 text-2xl font-extrabold tracking-tight text-white cursor-pointer"
+          className="text-left px-3 py-2 mb-6 text-2xl font-extrabold tracking-tight text-[var(--c-text-strong)] cursor-pointer"
         >
           Conect
         </button>
@@ -545,7 +587,7 @@ export default function App() {
                 className={`w-full h-12 px-3.5 rounded-xl flex items-center gap-3 text-sm font-semibold transition-colors cursor-pointer ${
                   on
                     ? 'bg-[#1c7c0f] text-white'
-                    : 'text-[#b0b3b8] hover:bg-[#2a2c30] hover:text-white'
+                    : 'text-[var(--c-text-muted)] hover:bg-[var(--c-raised)] hover:text-[var(--c-text-strong)]'
                 }`}
               >
                 <Icon className="w-5 h-5" />
@@ -564,8 +606,8 @@ export default function App() {
             onClick={() => void handleToggleNotifications()}
             className={`mb-2 w-full h-11 px-3.5 rounded-xl flex items-center gap-3 text-sm font-semibold transition-colors cursor-pointer ${
               notificationsEnabled
-                ? 'bg-[#1f4a1a] text-[#9fe08f]'
-                : 'bg-[#2a2c30] text-[#b0b3b8] hover:text-white'
+                ? 'bg-[var(--c-accent-soft2)] text-[var(--c-accent-text)]'
+                : 'bg-[var(--c-raised)] text-[var(--c-text-muted)] hover:text-[var(--c-text-strong)]'
             }`}
           >
             {notificationsEnabled ? (
@@ -582,12 +624,12 @@ export default function App() {
         <button
           type="button"
           onClick={() => navigate('profile')}
-          className="mt-4 flex items-center gap-3 p-2.5 rounded-xl hover:bg-[#2a2c30] transition-colors text-left cursor-pointer"
+          className="mt-4 flex items-center gap-3 p-2.5 rounded-xl hover:bg-[var(--c-raised)] transition-colors text-left cursor-pointer"
         >
           <Avatar name={me.displayName} src={me.avatarUrl} size="sm" />
           <div className="min-w-0">
-            <p className="text-sm font-semibold text-white truncate">{me.displayName}</p>
-            <p className="text-xs text-[#9aa0a6]">View profile</p>
+            <p className="text-sm font-semibold text-[var(--c-text-strong)] truncate">{me.displayName}</p>
+            <p className="text-xs text-[var(--c-text-dim)]">View profile</p>
           </div>
         </button>
       </aside>
@@ -595,15 +637,15 @@ export default function App() {
       {/* Main content shell */}
       <div className="flex-1 flex flex-col min-w-0 h-full">
         <header
-          className={`shrink-0 h-14 items-center border-b border-[#2b2e33] bg-[#202124] px-4 ${
+          className={`shrink-0 h-14 items-center border-b border-[var(--c-line-subtle)] bg-[var(--c-surface)] px-4 ${
             isInChatThread ? 'hidden lg:flex justify-center' : isHomeHeader ? 'flex justify-between gap-2' : 'flex justify-center'
           }`}
         >
           <h1
             className={`tracking-tight truncate ${
               isHomeHeader
-                ? 'text-xl font-extrabold text-[#9fe08f]'
-                : 'text-lg font-bold text-white'
+                ? 'text-xl font-extrabold text-[var(--c-accent-text)]'
+                : 'text-lg font-bold text-[var(--c-text-strong)]'
             }`}
           >
             {currentTitle}
@@ -617,8 +659,8 @@ export default function App() {
                   aria-label={notificationsEnabled ? 'Turn off notifications' : 'Enable notifications'}
                   className={`w-9 h-9 rounded-xl flex items-center justify-center transition-colors cursor-pointer ${
                     notificationsEnabled
-                      ? 'bg-[#1f4a1a] text-[#9fe08f]'
-                      : 'bg-[#2a2c30] text-[#b0b3b8] hover:text-white'
+                      ? 'bg-[var(--c-accent-soft2)] text-[var(--c-accent-text)]'
+                      : 'bg-[var(--c-raised)] text-[var(--c-text-muted)] hover:text-[var(--c-text-strong)]'
                   }`}
                 >
                   {notificationsEnabled ? (
@@ -675,7 +717,7 @@ export default function App() {
             <div className={`w-full mx-auto pb-4 ${isEdgeToEdge ? 'sm:max-w-2xl' : 'max-w-2xl'}`}>
               {comingSoon ? (
                 <div className="space-y-4">
-                  <div className="bg-[#202124] rounded-2xl p-6 border border-[#34373c]/80 text-sm text-[#e8e9eb]">
+                  <div className="bg-[var(--c-surface)] rounded-2xl p-6 border border-[var(--c-line)]/80 text-sm text-[var(--c-text)]">
                     {comingSoon.name} is coming soon.
                   </div>
                   <button
@@ -775,7 +817,7 @@ export default function App() {
 
         {/* Mobile bottom nav (hidden inside an active chat thread so the typing bar sits at the bottom) */}
         {!isInChatThread && (
-          <nav className="lg:hidden shrink-0 flex bg-[#202124] border-t border-[#2b2e33] px-1.5 py-1.5 pb-[max(0.375rem,env(safe-area-inset-bottom))]">
+          <nav className="lg:hidden shrink-0 flex bg-[var(--c-surface)] border-t border-[var(--c-line-subtle)] px-1.5 py-1.5 pb-[max(0.375rem,env(safe-area-inset-bottom))]">
             {NAV_TABS.map(({ id, label, icon: Icon }) => {
               const on = isNavActive(id);
               return (
@@ -786,7 +828,7 @@ export default function App() {
                   className={`relative flex-1 flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-xl text-[11px] transition-colors cursor-pointer ${
                     on
                       ? 'bg-[#1c7c0f] text-white font-bold'
-                      : 'text-[#b0b3b8] hover:text-white'
+                      : 'text-[var(--c-text-muted)] hover:text-[var(--c-text-strong)]'
                   }`}
                 >
                   <Icon className="w-5 h-5" />
@@ -805,20 +847,20 @@ export default function App() {
 
       {/* Live in-app notification toast */}
       {toast && (
-        <div className="fixed top-3 left-3 right-3 z-50 max-w-md mx-auto bg-[#202124] border border-[#6cc85a]/60 rounded-2xl shadow-xl p-3 flex items-center gap-3">
+        <div className="fixed top-3 left-3 right-3 z-50 max-w-md mx-auto bg-[var(--c-surface)] border border-[var(--c-accent-bright)]/60 rounded-2xl shadow-xl p-3 flex items-center gap-3">
           <button
             type="button"
             onClick={toast.onTap}
             className="flex-1 min-w-0 text-left cursor-pointer"
           >
-            <p className="text-sm font-semibold text-[#9fe08f] truncate">{toast.title}</p>
-            <p className="text-xs text-[#e8e9eb] truncate">{toast.body}</p>
+            <p className="text-sm font-semibold text-[var(--c-accent-text)] truncate">{toast.title}</p>
+            <p className="text-xs text-[var(--c-text)] truncate">{toast.body}</p>
           </button>
           <button
             type="button"
             onClick={() => setToast(null)}
             aria-label="Dismiss notification"
-            className="w-8 h-8 rounded-full bg-[#2a2c30] text-[#b0b3b8] hover:text-white flex items-center justify-center shrink-0 cursor-pointer"
+            className="w-8 h-8 rounded-full bg-[var(--c-raised)] text-[var(--c-text-muted)] hover:text-[var(--c-text-strong)] flex items-center justify-center shrink-0 cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>

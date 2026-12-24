@@ -110,12 +110,12 @@ export function ChatView({
 
     return (
       <div className="flex flex-col h-full min-h-0 w-full max-w-2xl mx-auto">
-        <div className="shrink-0 flex items-center justify-between gap-2 px-3 py-2.5 border-b border-[#2b2e33] bg-[#202124]">
+        <div className="shrink-0 flex items-center justify-between gap-2 px-3 py-2.5 border-b border-[var(--c-line-subtle)] bg-[var(--c-surface)]">
           <div className="flex items-center gap-2.5 min-w-0">
             <button
               type="button"
               onClick={() => onOpenPeer('')}
-              className="inline-flex items-center gap-1.5 h-10 px-3 rounded-xl bg-[#2a2c30] hover:bg-[#34373c] text-sm font-medium text-[#e8e9eb] cursor-pointer shrink-0"
+              className="inline-flex items-center gap-1.5 h-10 px-3 rounded-xl bg-[var(--c-raised)] hover:bg-[var(--c-line)] text-sm font-medium text-[var(--c-text)] cursor-pointer shrink-0"
             >
               <ArrowLeft className="w-4 h-4" />
               Back
@@ -128,8 +128,8 @@ export function ChatView({
             >
               <Avatar name={peerName} src={peerAvatar} size="sm" />
               <div className="min-w-0">
-                <p className="text-sm font-semibold text-[#e8e9eb] truncate">{peerName}</p>
-                <p className="text-xs text-[#9aa0a6]">View profile</p>
+                <p className="text-sm font-semibold text-[var(--c-text)] truncate">{peerName}</p>
+                <p className="text-xs text-[var(--c-text-dim)]">View profile</p>
               </div>
             </button>
           </div>
@@ -140,7 +140,7 @@ export function ChatView({
                 type="button"
                 onClick={() => onStartCall(peer, false)}
                 aria-label={`Audio call ${peerName}`}
-                className="w-10 h-10 rounded-full bg-[#2a2c30] hover:bg-[#1c7c0f] text-white flex items-center justify-center cursor-pointer transition-colors"
+                className="w-10 h-10 rounded-full bg-[var(--c-raised)] hover:bg-[#1c7c0f] text-[var(--c-text)] hover:text-white flex items-center justify-center cursor-pointer transition-colors"
               >
                 <Phone className="w-4 h-4" />
               </button>
@@ -148,7 +148,7 @@ export function ChatView({
                 type="button"
                 onClick={() => onStartCall(peer, true)}
                 aria-label={`Video call ${peerName}`}
-                className="w-10 h-10 rounded-full bg-[#2a2c30] hover:bg-[#1c7c0f] text-white flex items-center justify-center cursor-pointer transition-colors"
+                className="w-10 h-10 rounded-full bg-[var(--c-raised)] hover:bg-[#1c7c0f] text-[var(--c-text)] hover:text-white flex items-center justify-center cursor-pointer transition-colors"
               >
                 <Video className="w-4 h-4" />
               </button>
@@ -158,7 +158,7 @@ export function ChatView({
 
         <div className="flex-1 min-h-0 overflow-y-auto px-3 py-4 space-y-2">
           {messages.length === 0 ? (
-            <p className="text-sm text-[#9aa0a6] text-center py-8">
+            <p className="text-sm text-[var(--c-text-dim)] text-center py-8">
               Say hello to start chatting live with {peerName}.
             </p>
           ) : (
@@ -167,8 +167,8 @@ export function ChatView({
                 key={m.id}
                 className={`max-w-[80%] w-fit px-3.5 py-2.5 rounded-2xl text-sm whitespace-pre-wrap break-words ${
                   m.senderId === me.uid
-                    ? 'ml-auto bg-[#1f4a1a] text-[#e8f6e4]'
-                    : 'bg-[#2a2c30] text-[#e8e9eb]'
+                    ? 'ml-auto bg-[var(--c-accent-soft2)] text-[var(--c-accent-bubble-text)]'
+                    : 'bg-[var(--c-raised)] text-[var(--c-text)]'
                 }`}
               >
                 {m.text}
@@ -178,8 +178,8 @@ export function ChatView({
           <div ref={bottomRef} />
         </div>
 
-        <div className="shrink-0 bg-[#202124] border-t border-[#2b2e33] px-3 py-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))]">
-          {notice && <p className="text-xs text-[#ffe9a0] pb-2">{notice}</p>}
+        <div className="shrink-0 bg-[var(--c-surface)] border-t border-[var(--c-line-subtle)] px-3 py-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))]">
+          {notice && <p className="text-xs text-[var(--c-warn-text)] pb-2">{notice}</p>}
           <div className="flex gap-2">
             <input
               type="text"
@@ -191,7 +191,7 @@ export function ChatView({
               }}
               placeholder="Type a message"
               aria-label="Type a message"
-              className="flex-1 min-w-0 h-11 px-4 rounded-xl bg-[#2a2c30] border border-[#3d4147] text-sm text-[#e8e9eb] placeholder:text-[#9aa0a6] focus:outline-none focus:border-[#6cc85a]"
+              className="flex-1 min-w-0 h-11 px-4 rounded-xl bg-[var(--c-raised)] border border-[var(--c-line-input)] text-sm text-[var(--c-text)] placeholder:text-[var(--c-text-dim)] focus:outline-none focus:border-[var(--c-accent-bright)]"
             />
             <button
               type="button"
@@ -280,14 +280,14 @@ export function ChatView({
             onClick={() => onChangeView(id)}
             className={`inline-flex items-center gap-1.5 h-10 px-4 rounded-full text-sm font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
               cview === id
-                ? 'bg-[#1f4a1a] text-[#9fe08f]'
-                : 'text-[#b0b3b8] hover:bg-[#2a2c30]'
+                ? 'bg-[var(--c-accent-soft2)] text-[var(--c-accent-text)]'
+                : 'text-[var(--c-text-muted)] hover:bg-[var(--c-raised)]'
             }`}
           >
             <Icon className="w-4 h-4" />
             <span>{id}</span>
             {id === 'Friends' && incomingRequests.length > 0 && (
-              <span className="ml-0.5 text-xs font-bold text-[#9fe08f] tabular-nums">
+              <span className="ml-0.5 text-xs font-bold text-[var(--c-accent-text)] tabular-nums">
                 ({incomingRequests.length})
               </span>
             )}
@@ -296,26 +296,26 @@ export function ChatView({
       </div>
 
       <div className="relative">
-        <Search className="w-4 h-4 text-[#9aa0a6] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+        <Search className="w-4 h-4 text-[var(--c-text-dim)] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
         <input
           type="text"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
           placeholder="Search people or chats"
           aria-label="Search people or chats"
-          className="w-full h-11 pl-10 pr-4 rounded-xl bg-[#2a2c30] border border-[#3d4147] text-sm text-[#e8e9eb] placeholder:text-[#9aa0a6] focus:outline-none focus:border-[#6cc85a]"
+          className="w-full h-11 pl-10 pr-4 rounded-xl bg-[var(--c-raised)] border border-[var(--c-line-input)] text-sm text-[var(--c-text)] placeholder:text-[var(--c-text-dim)] focus:outline-none focus:border-[var(--c-accent-bright)]"
         />
       </div>
 
       {notice && (
-        <p className="text-xs text-[#ffe9a0] bg-[#4a3f10] rounded-lg px-3 py-2">{notice}</p>
+        <p className="text-xs text-[var(--c-warn-text)] bg-[var(--c-warn-bg)] rounded-lg px-3 py-2">{notice}</p>
       )}
 
       {cview === 'Messages' && (
         <div className="space-y-1">
           {sortedMessageList.length === 0 ? (
-            <div className="bg-[#202124] rounded-2xl p-6 text-center space-y-3 border border-[#34373c]/80">
-              <p className="text-sm text-[#b0b3b8]">No conversations yet.</p>
+            <div className="bg-[var(--c-surface)] rounded-2xl p-6 text-center space-y-3 border border-[var(--c-line)]/80">
+              <p className="text-sm text-[var(--c-text-muted)]">No conversations yet.</p>
               <button
                 type="button"
                 onClick={() => onChangeView('Friends')}
@@ -331,7 +331,7 @@ export function ChatView({
               return (
                 <div
                   key={peerUid}
-                  className="flex items-center gap-3 p-2.5 rounded-2xl hover:bg-[#202124] transition-colors"
+                  className="flex items-center gap-3 p-2.5 rounded-2xl hover:bg-[var(--c-surface)] transition-colors"
                 >
                   <button
                     type="button"
@@ -346,14 +346,14 @@ export function ChatView({
                     onClick={() => onOpenPeer(peerUid)}
                     className="flex-1 min-w-0 text-left cursor-pointer"
                   >
-                    <p className="text-sm font-semibold text-[#e8e9eb] truncate">{name}</p>
-                    <p className="text-xs text-[#9aa0a6] truncate">{subtitle}</p>
+                    <p className="text-sm font-semibold text-[var(--c-text)] truncate">{name}</p>
+                    <p className="text-xs text-[var(--c-text-dim)] truncate">{subtitle}</p>
                   </button>
                   <button
                     type="button"
                     onClick={() => onOpenPeer(peerUid)}
                     aria-label={`Message ${name}`}
-                    className="w-10 h-10 shrink-0 rounded-full bg-[#2a2c30] hover:bg-[#34373c] text-[#e8e9eb] flex items-center justify-center cursor-pointer"
+                    className="w-10 h-10 shrink-0 rounded-full bg-[var(--c-raised)] hover:bg-[var(--c-line)] text-[var(--c-text)] flex items-center justify-center cursor-pointer"
                   >
                     <MessageCircle className="w-4 h-4" />
                   </button>
@@ -373,7 +373,7 @@ export function ChatView({
               className={`h-11 rounded-xl text-sm font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
                 callFilter === 'audio'
                   ? 'bg-[#1c7c0f] text-white'
-                  : 'bg-[#2a2c30] text-[#e8e9eb] hover:bg-[#34373c]'
+                  : 'bg-[var(--c-raised)] text-[var(--c-text)] hover:bg-[var(--c-line)]'
               }`}
             >
               <Phone className="w-4 h-4" />
@@ -385,7 +385,7 @@ export function ChatView({
               className={`h-11 rounded-xl text-sm font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
                 callFilter === 'video'
                   ? 'bg-[#1c7c0f] text-white'
-                  : 'bg-[#2a2c30] text-[#e8e9eb] hover:bg-[#34373c]'
+                  : 'bg-[var(--c-raised)] text-[var(--c-text)] hover:bg-[var(--c-line)]'
               }`}
             >
               <Video className="w-4 h-4" />
@@ -394,18 +394,18 @@ export function ChatView({
           </div>
 
           <div className="space-y-1">
-            <h3 className="text-sm font-semibold text-[#e8e9eb]">
+            <h3 className="text-sm font-semibold text-[var(--c-text)]">
               {callFilter === 'video' ? 'Start a video call' : 'Start an audio call'}
             </h3>
             {friendProfiles.length === 0 ? (
-              <p className="text-sm text-[#9aa0a6] py-2">Add friends to start live calls.</p>
+              <p className="text-sm text-[var(--c-text-dim)] py-2">Add friends to start live calls.</p>
             ) : (
               friendProfiles.map(({ profile }) => {
                 const isVideo = callFilter === 'video';
                 return (
                   <div
                     key={profile.uid}
-                    className="flex items-center gap-3 p-2.5 rounded-2xl hover:bg-[#202124]"
+                    className="flex items-center gap-3 p-2.5 rounded-2xl hover:bg-[var(--c-surface)]"
                   >
                     <button
                       type="button"
@@ -419,10 +419,10 @@ export function ChatView({
                       onClick={() => onOpenUser(profile.uid)}
                       className="flex-1 min-w-0 text-left cursor-pointer"
                     >
-                      <p className="text-sm font-semibold text-[#e8e9eb] truncate">
+                      <p className="text-sm font-semibold text-[var(--c-text)] truncate">
                         {profile.displayName}
                       </p>
-                      <p className="text-xs text-[#9aa0a6]">Friend</p>
+                      <p className="text-xs text-[var(--c-text-dim)]">Friend</p>
                     </button>
                     <button
                       type="button"
@@ -432,7 +432,7 @@ export function ChatView({
                           ? `Video call ${profile.displayName}`
                           : `Audio call ${profile.displayName}`
                       }
-                      className="w-10 h-10 rounded-full bg-[#2a2c30] hover:bg-[#1c7c0f] text-white flex items-center justify-center cursor-pointer transition-colors"
+                      className="w-10 h-10 rounded-full bg-[var(--c-raised)] hover:bg-[#1c7c0f] text-[var(--c-text)] hover:text-white flex items-center justify-center cursor-pointer transition-colors"
                     >
                       {isVideo ? <Video className="w-4 h-4" /> : <Phone className="w-4 h-4" />}
                     </button>
@@ -443,9 +443,9 @@ export function ChatView({
           </div>
 
           <div className="space-y-1">
-            <h3 className="text-sm font-semibold text-[#e8e9eb]">Recent</h3>
+            <h3 className="text-sm font-semibold text-[var(--c-text)]">Recent</h3>
             {calls.length === 0 ? (
-              <p className="text-sm text-[#9aa0a6] py-2">No calls yet.</p>
+              <p className="text-sm text-[var(--c-text-dim)] py-2">No calls yet.</p>
             ) : (
               calls.map((c) => {
                 const isOut = c.callerId === me.uid;
@@ -456,16 +456,16 @@ export function ChatView({
                 return (
                   <div
                     key={c.id}
-                    className="flex items-center gap-3 p-2.5 rounded-2xl hover:bg-[#202124]"
+                    className="flex items-center gap-3 p-2.5 rounded-2xl hover:bg-[var(--c-surface)]"
                   >
                     <Avatar name={peerName} src={peerAvatar} size="md" />
                     <div className="flex-1 min-w-0">
-                      <p className="text-sm font-semibold text-[#e8e9eb] truncate">{peerName}</p>
-                      <p className="text-xs text-[#9aa0a6] flex items-center gap-1">
+                      <p className="text-sm font-semibold text-[var(--c-text)] truncate">{peerName}</p>
+                      <p className="text-xs text-[var(--c-text-dim)] flex items-center gap-1">
                         {isOut ? (
-                          <ArrowUpRight className="w-3.5 h-3.5 text-[#6cc85a]" />
+                          <ArrowUpRight className="w-3.5 h-3.5 text-[var(--c-accent-bright)]" />
                         ) : (
-                          <ArrowDownLeft className="w-3.5 h-3.5 text-[#6cc85a]" />
+                          <ArrowDownLeft className="w-3.5 h-3.5 text-[var(--c-accent-bright)]" />
                         )}
                         {isOut ? 'Outgoing' : 'Incoming'} · {c.status} · {formatShortDate(c.createdAtMs)}
                       </p>
@@ -475,7 +475,7 @@ export function ChatView({
                         type="button"
                         onClick={() => onStartCall(peer, c.video)}
                         aria-label={c.video ? 'Call again with video' : 'Call again'}
-                        className="w-10 h-10 rounded-full bg-[#2a2c30] hover:bg-[#34373c] text-white flex items-center justify-center cursor-pointer"
+                        className="w-10 h-10 rounded-full bg-[var(--c-raised)] hover:bg-[var(--c-line)] text-[var(--c-text)] flex items-center justify-center cursor-pointer"
                       >
                         {c.video ? <Video className="w-4 h-4" /> : <Phone className="w-4 h-4" />}
                       </button>
@@ -492,14 +492,14 @@ export function ChatView({
         <div className="space-y-5">
           {incomingRequests.length > 0 && (
             <div className="space-y-2.5">
-              <h3 className="text-sm font-semibold text-[#e8e9eb]">Friend requests</h3>
+              <h3 className="text-sm font-semibold text-[var(--c-text)]">Friend requests</h3>
               {incomingRequests.map((f) => {
                 const peer = profilesMap[f.requesterId];
                 if (!peer || !matchName(peer.displayName)) return null;
                 return (
                   <div
                     key={f.id}
-                    className="bg-[#202124] rounded-2xl p-3.5 border border-[#34373c]/80 space-y-3"
+                    className="bg-[var(--c-surface)] rounded-2xl p-3.5 border border-[var(--c-line)]/80 space-y-3"
                   >
                     <button
                       type="button"
@@ -508,8 +508,8 @@ export function ChatView({
                     >
                       <Avatar name={peer.displayName} src={peer.avatarUrl} size="md" />
                       <div>
-                        <p className="text-sm font-semibold text-[#e8e9eb]">{peer.displayName}</p>
-                        <p className="text-xs text-[#9aa0a6]">
+                        <p className="text-sm font-semibold text-[var(--c-text)]">{peer.displayName}</p>
+                        <p className="text-xs text-[var(--c-text-dim)]">
                           {peer.city || 'Sent you a friend request'}
                         </p>
                       </div>
@@ -531,7 +531,7 @@ export function ChatView({
                         onClick={() =>
                           void handleAction(f.id, () => removeFriendship(f.id))
                         }
-                        className="h-10 rounded-xl bg-[#2a2c30] hover:bg-[#34373c] text-[#e8e9eb] text-sm font-semibold cursor-pointer disabled:opacity-60"
+                        className="h-10 rounded-xl bg-[var(--c-raised)] hover:bg-[var(--c-line)] text-[var(--c-text)] text-sm font-semibold cursor-pointer disabled:opacity-60"
                       >
                         Decline
                       </button>
@@ -543,18 +543,18 @@ export function ChatView({
           )}
 
           <div className="space-y-2.5">
-            <h3 className="text-sm font-semibold text-[#e8e9eb]">
+            <h3 className="text-sm font-semibold text-[var(--c-text)]">
               Your friends ({friendProfiles.length})
             </h3>
             {friendProfiles.length === 0 ? (
-              <p className="text-sm text-[#9aa0a6]">
+              <p className="text-sm text-[var(--c-text-dim)]">
                 No friends yet. Send a request to someone on Conect below.
               </p>
             ) : (
               friendProfiles.map(({ friendship, profile }) => (
                 <div
                   key={friendship.id}
-                  className="bg-[#202124] rounded-2xl p-3.5 border border-[#34373c]/80 space-y-3"
+                  className="bg-[var(--c-surface)] rounded-2xl p-3.5 border border-[var(--c-line)]/80 space-y-3"
                 >
                   <button
                     type="button"
@@ -563,10 +563,10 @@ export function ChatView({
                   >
                     <Avatar name={profile.displayName} src={profile.avatarUrl} size="md" />
                     <div className="min-w-0">
-                      <p className="text-sm font-semibold text-[#e8e9eb] truncate">
+                      <p className="text-sm font-semibold text-[var(--c-text)] truncate">
                         {profile.displayName}
                       </p>
-                      <p className="text-xs text-[#9aa0a6] truncate">
+                      <p className="text-xs text-[var(--c-text-dim)] truncate">
                         {profile.city || profile.bio || 'Connected on Conect'}
                       </p>
                     </div>
@@ -585,7 +585,7 @@ export function ChatView({
                       onClick={() =>
                         void handleAction(friendship.id, () => removeFriendship(friendship.id))
                       }
-                      className="h-10 rounded-xl bg-[#2a2c30] hover:bg-[#34373c] text-[#e8e9eb] text-sm font-semibold cursor-pointer disabled:opacity-60"
+                      className="h-10 rounded-xl bg-[var(--c-raised)] hover:bg-[var(--c-line)] text-[var(--c-text)] text-sm font-semibold cursor-pointer disabled:opacity-60"
                     >
                       Unfriend
                     </button>
@@ -597,14 +597,14 @@ export function ChatView({
 
           {outgoingRequests.length > 0 && (
             <div className="space-y-2.5">
-              <h3 className="text-sm font-semibold text-[#e8e9eb]">Sent requests</h3>
+              <h3 className="text-sm font-semibold text-[var(--c-text)]">Sent requests</h3>
               {outgoingRequests.map((f) => {
                 const peer = profilesMap[f.recipientId];
                 if (!peer || !matchName(peer.displayName)) return null;
                 return (
                   <div
                     key={f.id}
-                    className="bg-[#202124] rounded-2xl p-3.5 border border-[#34373c]/80 flex items-center justify-between gap-3"
+                    className="bg-[var(--c-surface)] rounded-2xl p-3.5 border border-[var(--c-line)]/80 flex items-center justify-between gap-3"
                   >
                     <button
                       type="button"
@@ -613,10 +613,10 @@ export function ChatView({
                     >
                       <Avatar name={peer.displayName} src={peer.avatarUrl} size="sm" />
                       <div className="min-w-0">
-                        <p className="text-sm font-semibold text-[#e8e9eb] truncate">
+                        <p className="text-sm font-semibold text-[var(--c-text)] truncate">
                           {peer.displayName}
                         </p>
-                        <p className="text-xs text-[#9aa0a6]">Pending</p>
+                        <p className="text-xs text-[var(--c-text-dim)]">Pending</p>
                       </div>
                     </button>
                     <button
@@ -625,7 +625,7 @@ export function ChatView({
                       onClick={() =>
                         void handleAction(f.id, () => removeFriendship(f.id))
                       }
-                      className="h-9 px-3.5 rounded-xl bg-[#2a2c30] hover:bg-[#34373c] text-xs font-semibold text-[#e8e9eb] cursor-pointer shrink-0"
+                      className="h-9 px-3.5 rounded-xl bg-[var(--c-raised)] hover:bg-[var(--c-line)] text-xs font-semibold text-[var(--c-text)] cursor-pointer shrink-0"
                     >
                       Cancel
                     </button>
@@ -636,16 +636,16 @@ export function ChatView({
           )}
 
           <div className="space-y-2.5">
-            <h3 className="text-sm font-semibold text-[#e8e9eb]">People on Conect</h3>
+            <h3 className="text-sm font-semibold text-[var(--c-text)]">People on Conect</h3>
             {discoverProfiles.length === 0 ? (
-              <p className="text-sm text-[#9aa0a6]">
+              <p className="text-sm text-[var(--c-text-dim)]">
                 No new people found yet. Invite friends to sign in on Conect!
               </p>
             ) : (
               discoverProfiles.map((p) => (
                 <div
                   key={p.uid}
-                  className="bg-[#202124] rounded-2xl p-3.5 border border-[#34373c]/80 flex items-center justify-between gap-3"
+                  className="bg-[var(--c-surface)] rounded-2xl p-3.5 border border-[var(--c-line)]/80 flex items-center justify-between gap-3"
                 >
                   <button
                     type="button"
@@ -654,10 +654,10 @@ export function ChatView({
                   >
                     <Avatar name={p.displayName} src={p.avatarUrl} size="md" />
                     <div className="min-w-0">
-                      <p className="text-sm font-semibold text-[#e8e9eb] truncate">
+                      <p className="text-sm font-semibold text-[var(--c-text)] truncate">
                         {p.displayName}
                       </p>
-                      <p className="text-xs text-[#9aa0a6] truncate">
+                      <p className="text-xs text-[var(--c-text-dim)] truncate">
                         {p.city || p.category || 'Conect member'}
                       </p>
                     </div>

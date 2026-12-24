@@ -41,13 +41,13 @@ function ProductThumb({ product }: { product: CloudListing }) {
       <img
         src={product.photoUrl}
         alt={product.title}
-        className="w-full aspect-square object-cover bg-[#2a2c30]"
+        className="w-full aspect-square object-cover bg-[var(--c-raised)]"
       />
     );
   }
   const cat = ALL_CATEGORIES.find((c) => c.name === product.category);
   return (
-    <div className="w-full aspect-square bg-[#2a2c30] flex items-center justify-center text-[#9fe08f]">
+    <div className="w-full aspect-square bg-[var(--c-raised)] flex items-center justify-center text-[var(--c-accent-text)]">
       <CategoryIcon iconKey={cat?.iconKey || 'package'} className="w-14 h-14" strokeWidth={1.5} />
     </div>
   );
@@ -102,21 +102,21 @@ export function MarketView({
         <button
           type="button"
           onClick={() => setActiveProductId(null)}
-          className="inline-flex items-center gap-1.5 h-10 px-4 rounded-xl bg-[#2a2c30] hover:bg-[#34373c] text-sm font-medium text-[#e8e9eb] cursor-pointer"
+          className="inline-flex items-center gap-1.5 h-10 px-4 rounded-xl bg-[var(--c-raised)] hover:bg-[var(--c-line)] text-sm font-medium text-[var(--c-text)] cursor-pointer"
         >
           <ArrowLeft className="w-4 h-4" />
           Back
         </button>
 
-        <div className="bg-[#202124] rounded-2xl overflow-hidden border border-[#34373c]/80">
+        <div className="bg-[var(--c-surface)] rounded-2xl overflow-hidden border border-[var(--c-line)]/80">
           <ProductThumb product={activeProduct} />
           <div className="p-4 space-y-3">
             <div>
-              <h2 className="text-xl font-bold text-[#e8e9eb]">{activeProduct.title}</h2>
-              <p className="text-2xl font-extrabold text-[#9fe08f] tabular-nums mt-1">
+              <h2 className="text-xl font-bold text-[var(--c-text)]">{activeProduct.title}</h2>
+              <p className="text-2xl font-extrabold text-[var(--c-accent-text)] tabular-nums mt-1">
                 {activeProduct.price === 0 ? 'Free' : `$${activeProduct.price.toFixed(2)}`}
               </p>
-              <p className="text-xs text-[#9aa0a6] mt-1">
+              <p className="text-xs text-[var(--c-text-dim)] mt-1">
                 {[activeProduct.category, activeProduct.town, activeProduct.sold ? 'Sold' : 'Available']
                   .filter(Boolean)
                   .join(' · ')}
@@ -126,17 +126,17 @@ export function MarketView({
             <button
               type="button"
               onClick={() => onOpenUser(activeProduct.sellerId)}
-              className="flex items-center gap-2.5 p-2 -mx-2 rounded-xl hover:bg-[#2a2c30] transition-colors w-full text-left cursor-pointer"
+              className="flex items-center gap-2.5 p-2 -mx-2 rounded-xl hover:bg-[var(--c-raised)] transition-colors w-full text-left cursor-pointer"
             >
               <Avatar name={sellerName} src={sellerAvatar} size="sm" />
               <div className="min-w-0">
-                <p className="text-sm font-semibold text-[#e8e9eb] truncate">{sellerName}</p>
-                <p className="text-xs text-[#9aa0a6]">Seller profile</p>
+                <p className="text-sm font-semibold text-[var(--c-text)] truncate">{sellerName}</p>
+                <p className="text-xs text-[var(--c-text-dim)]">Seller profile</p>
               </div>
             </button>
 
             {activeProduct.about && (
-              <p className="text-sm text-[#d0d3d8] leading-relaxed whitespace-pre-wrap break-words">
+              <p className="text-sm text-[var(--c-text-soft)] leading-relaxed whitespace-pre-wrap break-words">
                 {activeProduct.about}
               </p>
             )}
@@ -166,7 +166,7 @@ export function MarketView({
                       await deleteCloudListing(activeProduct.id);
                       setActiveProductId(null);
                     }}
-                    className="w-full h-11 rounded-xl bg-[#3a1f1f] hover:bg-[#522727] text-[#ffb4ab] text-sm font-semibold inline-flex items-center justify-center gap-2 cursor-pointer"
+                    className="w-full h-11 rounded-xl bg-[#3a1f1f] hover:bg-[var(--c-danger-bg)] text-[var(--c-danger-text)] text-sm font-semibold inline-flex items-center justify-center gap-2 cursor-pointer"
                   >
                     <Trash2 className="w-4 h-4" />
                     Delete listing
@@ -177,9 +177,9 @@ export function MarketView({
               <button
                 type="button"
                 onClick={() => void toggleBookmark(me.uid, 'listing', activeProduct.id, saved)}
-                className="w-full h-11 rounded-xl bg-[#2a2c30] hover:bg-[#34373c] text-[#e8e9eb] text-sm font-semibold inline-flex items-center justify-center gap-2 cursor-pointer"
+                className="w-full h-11 rounded-xl bg-[var(--c-raised)] hover:bg-[var(--c-line)] text-[var(--c-text)] text-sm font-semibold inline-flex items-center justify-center gap-2 cursor-pointer"
               >
-                <Bookmark className={`w-4 h-4 ${saved ? 'fill-[#9fe08f] text-[#9fe08f]' : ''}`} />
+                <Bookmark className={`w-4 h-4 ${saved ? 'fill-[var(--c-accent-text)] text-[var(--c-accent-text)]' : ''}`} />
                 {saved ? 'Saved' : 'Save item'}
               </button>
             </div>
@@ -266,8 +266,8 @@ export function MarketView({
             }}
             className={`h-10 px-4 rounded-full text-sm font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
               mview === tab || (mview === 'Saved' && tab === 'More')
-                ? 'bg-[#1f4a1a] text-[#9fe08f]'
-                : 'text-[#b0b3b8] hover:bg-[#2a2c30]'
+                ? 'bg-[var(--c-accent-soft2)] text-[var(--c-accent-text)]'
+                : 'text-[var(--c-text-muted)] hover:bg-[var(--c-raised)]'
             }`}
           >
             {tab}
@@ -278,14 +278,14 @@ export function MarketView({
       {mview === 'More' ? (
         <div className="space-y-4">
           <div className="relative">
-            <Search className="w-4 h-4 text-[#9aa0a6] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <Search className="w-4 h-4 text-[var(--c-text-dim)] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="What do you want to buy?"
               aria-label="What do you want to buy?"
-              className="w-full h-11 pl-10 pr-4 rounded-xl bg-[#2a2c30] border border-[#3d4147] text-sm text-[#e8e9eb] placeholder:text-[#9aa0a6] focus:outline-none focus:border-[#6cc85a]"
+              className="w-full h-11 pl-10 pr-4 rounded-xl bg-[var(--c-raised)] border border-[var(--c-line-input)] text-sm text-[var(--c-text)] placeholder:text-[var(--c-text-dim)] focus:outline-none focus:border-[var(--c-accent-bright)]"
             />
           </div>
 
@@ -293,23 +293,23 @@ export function MarketView({
             <button
               type="button"
               onClick={() => onComingSoon('Buy-and-sell groups')}
-              className="w-full flex items-center gap-3.5 p-2.5 rounded-2xl hover:bg-[#202124] text-left cursor-pointer"
+              className="w-full flex items-center gap-3.5 p-2.5 rounded-2xl hover:bg-[var(--c-surface)] text-left cursor-pointer"
             >
-              <span className="w-11 h-11 rounded-full bg-[#2a2c30] flex items-center justify-center text-[#9fe08f]">
+              <span className="w-11 h-11 rounded-full bg-[var(--c-raised)] flex items-center justify-center text-[var(--c-accent-text)]">
                 <Store className="w-5 h-5" />
               </span>
-              <span className="text-sm font-medium text-[#e8e9eb]">Buy-and-sell groups</span>
+              <span className="text-sm font-medium text-[var(--c-text)]">Buy-and-sell groups</span>
             </button>
 
             <button
               type="button"
               onClick={() => onComingSoon('Sale events')}
-              className="w-full flex items-center gap-3.5 p-2.5 rounded-2xl hover:bg-[#202124] text-left cursor-pointer"
+              className="w-full flex items-center gap-3.5 p-2.5 rounded-2xl hover:bg-[var(--c-surface)] text-left cursor-pointer"
             >
-              <span className="w-11 h-11 rounded-full bg-[#2a2c30] flex items-center justify-center text-[#9fe08f]">
+              <span className="w-11 h-11 rounded-full bg-[var(--c-raised)] flex items-center justify-center text-[var(--c-accent-text)]">
                 <Tag className="w-5 h-5" />
               </span>
-              <span className="text-sm font-medium text-[#e8e9eb]">Sale events</span>
+              <span className="text-sm font-medium text-[var(--c-text)]">Sale events</span>
             </button>
 
             <button
@@ -318,17 +318,17 @@ export function MarketView({
                 setMview('Saved');
                 setSearch('');
               }}
-              className="w-full flex items-center gap-3.5 p-2.5 rounded-2xl hover:bg-[#202124] text-left cursor-pointer"
+              className="w-full flex items-center gap-3.5 p-2.5 rounded-2xl hover:bg-[var(--c-surface)] text-left cursor-pointer"
             >
-              <span className="w-11 h-11 rounded-full bg-[#2a2c30] flex items-center justify-center text-[#9fe08f]">
+              <span className="w-11 h-11 rounded-full bg-[var(--c-raised)] flex items-center justify-center text-[var(--c-accent-text)]">
                 <Bookmark className="w-5 h-5" />
               </span>
-              <span className="text-sm font-medium text-[#e8e9eb]">Saved items</span>
+              <span className="text-sm font-medium text-[var(--c-text)]">Saved items</span>
             </button>
           </div>
 
           <div className="space-y-1.5">
-            <h3 className="text-sm font-semibold text-[#e8e9eb] px-1">Top categories</h3>
+            <h3 className="text-sm font-semibold text-[var(--c-text)] px-1">Top categories</h3>
             {TOP_CATEGORIES.filter((c) => c.name.toLowerCase().includes(catQuery)).map((c) => (
               <button
                 key={`top-${c.name}`}
@@ -338,18 +338,18 @@ export function MarketView({
                   setMview('Explore');
                   setSearch('');
                 }}
-                className="w-full flex items-center gap-3.5 p-2.5 rounded-2xl hover:bg-[#202124] text-left cursor-pointer"
+                className="w-full flex items-center gap-3.5 p-2.5 rounded-2xl hover:bg-[var(--c-surface)] text-left cursor-pointer"
               >
-                <span className="w-11 h-11 rounded-full bg-[#2a2c30] flex items-center justify-center text-[#e8e9eb]">
+                <span className="w-11 h-11 rounded-full bg-[var(--c-raised)] flex items-center justify-center text-[var(--c-text)]">
                   <CategoryIcon iconKey={c.iconKey} className="w-5 h-5" />
                 </span>
-                <span className="text-sm font-medium text-[#e8e9eb]">{c.name}</span>
+                <span className="text-sm font-medium text-[var(--c-text)]">{c.name}</span>
               </button>
             ))}
           </div>
 
           <div className="space-y-1.5">
-            <h3 className="text-sm font-semibold text-[#e8e9eb] px-1">All categories</h3>
+            <h3 className="text-sm font-semibold text-[var(--c-text)] px-1">All categories</h3>
             {ALL_CATEGORIES.filter((c) => c.name.toLowerCase().includes(catQuery)).map((c) => (
               <button
                 key={c.name}
@@ -359,12 +359,12 @@ export function MarketView({
                   setMview('Explore');
                   setSearch('');
                 }}
-                className="w-full flex items-center gap-3.5 p-2.5 rounded-2xl hover:bg-[#202124] text-left cursor-pointer"
+                className="w-full flex items-center gap-3.5 p-2.5 rounded-2xl hover:bg-[var(--c-surface)] text-left cursor-pointer"
               >
-                <span className="w-11 h-11 rounded-full bg-[#2a2c30] flex items-center justify-center text-[#e8e9eb]">
+                <span className="w-11 h-11 rounded-full bg-[var(--c-raised)] flex items-center justify-center text-[var(--c-text)]">
                   <CategoryIcon iconKey={c.iconKey} className="w-5 h-5" />
                 </span>
-                <span className="text-sm font-medium text-[#e8e9eb]">{c.name}</span>
+                <span className="text-sm font-medium text-[var(--c-text)]">{c.name}</span>
               </button>
             ))}
           </div>
@@ -390,21 +390,21 @@ export function MarketView({
             ].map((stat) => (
               <div
                 key={stat.label}
-                className="bg-[#202124] rounded-2xl p-4 border border-[#34373c]/80"
+                className="bg-[var(--c-surface)] rounded-2xl p-4 border border-[var(--c-line)]/80"
               >
-                <div className="text-3xl font-extrabold text-[#e8e9eb] tabular-nums">
+                <div className="text-3xl font-extrabold text-[var(--c-text)] tabular-nums">
                   {stat.value}
                 </div>
-                <p className="text-xs text-[#9aa0a6] mt-1">{stat.label}</p>
+                <p className="text-xs text-[var(--c-text-dim)] mt-1">{stat.label}</p>
               </div>
             ))}
           </div>
 
-          <div className="bg-[#202124] rounded-2xl p-4 border border-[#34373c]/80 space-y-3">
-            <h3 className="text-base font-bold text-[#e8e9eb]">Create listing</h3>
+          <div className="bg-[var(--c-surface)] rounded-2xl p-4 border border-[var(--c-line)]/80 space-y-3">
+            <h3 className="text-base font-bold text-[var(--c-text)]">Create listing</h3>
 
             <label className="block">
-              <span className="text-xs text-[#b0b3b8] block mb-1.5">
+              <span className="text-xs text-[var(--c-text-muted)] block mb-1.5">
                 Product photo {uploadingPhoto ? '(Uploading...)' : ''}
               </span>
               <input
@@ -412,7 +412,7 @@ export function MarketView({
                 accept="image/*"
                 disabled={uploadingPhoto}
                 onChange={handlePhotoChange}
-                className="w-full text-xs text-[#b0b3b8] file:mr-3 file:py-2 file:px-3.5 file:rounded-lg file:border-0 file:bg-[#2a2c30] file:text-[#e8e9eb] file:font-medium hover:file:bg-[#34373c]"
+                className="w-full text-xs text-[var(--c-text-muted)] file:mr-3 file:py-2 file:px-3.5 file:rounded-lg file:border-0 file:bg-[var(--c-raised)] file:text-[var(--c-text)] file:font-medium hover:file:bg-[var(--c-line)]"
               />
             </label>
 
@@ -420,7 +420,7 @@ export function MarketView({
               <img
                 src={photoUrl}
                 alt="Preview"
-                className="w-32 h-32 rounded-xl object-cover border border-[#34373c]"
+                className="w-32 h-32 rounded-xl object-cover border border-[var(--c-line)]"
               />
             )}
 
@@ -429,14 +429,14 @@ export function MarketView({
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               placeholder="What are you selling?"
-              className="w-full h-11 px-3.5 rounded-xl bg-[#2a2c30] border border-[#3d4147] text-sm text-[#e8e9eb] placeholder:text-[#9aa0a6] focus:outline-none focus:border-[#6cc85a]"
+              className="w-full h-11 px-3.5 rounded-xl bg-[var(--c-raised)] border border-[var(--c-line-input)] text-sm text-[var(--c-text)] placeholder:text-[var(--c-text-dim)] focus:outline-none focus:border-[var(--c-accent-bright)]"
             />
 
             <select
               value={category}
               onChange={(e) => setCategory(e.target.value)}
               aria-label="Category"
-              className="w-full h-11 px-3.5 rounded-xl bg-[#2a2c30] border border-[#3d4147] text-sm text-[#e8e9eb] focus:outline-none focus:border-[#6cc85a]"
+              className="w-full h-11 px-3.5 rounded-xl bg-[var(--c-raised)] border border-[var(--c-line-input)] text-sm text-[var(--c-text)] focus:outline-none focus:border-[var(--c-accent-bright)]"
             >
               <option value="">Choose a category</option>
               {ALL_CATEGORIES.map((c) => (
@@ -451,7 +451,7 @@ export function MarketView({
               value={price}
               onChange={(e) => setPrice(e.target.value)}
               placeholder="Price in US$"
-              className="w-full h-11 px-3.5 rounded-xl bg-[#2a2c30] border border-[#3d4147] text-sm text-[#e8e9eb] placeholder:text-[#9aa0a6] focus:outline-none focus:border-[#6cc85a]"
+              className="w-full h-11 px-3.5 rounded-xl bg-[var(--c-raised)] border border-[var(--c-line-input)] text-sm text-[var(--c-text)] placeholder:text-[var(--c-text-dim)] focus:outline-none focus:border-[var(--c-accent-bright)]"
             />
 
             <input
@@ -459,7 +459,7 @@ export function MarketView({
               value={town}
               onChange={(e) => setTown(e.target.value)}
               placeholder="Location"
-              className="w-full h-11 px-3.5 rounded-xl bg-[#2a2c30] border border-[#3d4147] text-sm text-[#e8e9eb] placeholder:text-[#9aa0a6] focus:outline-none focus:border-[#6cc85a]"
+              className="w-full h-11 px-3.5 rounded-xl bg-[var(--c-raised)] border border-[var(--c-line-input)] text-sm text-[var(--c-text)] placeholder:text-[var(--c-text-dim)] focus:outline-none focus:border-[var(--c-accent-bright)]"
             />
 
             <textarea
@@ -467,7 +467,7 @@ export function MarketView({
               onChange={(e) => setAbout(e.target.value)}
               placeholder="Description"
               rows={3}
-              className="w-full p-3.5 rounded-xl bg-[#2a2c30] border border-[#3d4147] text-sm text-[#e8e9eb] placeholder:text-[#9aa0a6] focus:outline-none focus:border-[#6cc85a]"
+              className="w-full p-3.5 rounded-xl bg-[var(--c-raised)] border border-[var(--c-line-input)] text-sm text-[var(--c-text)] placeholder:text-[var(--c-text-dim)] focus:outline-none focus:border-[var(--c-accent-bright)]"
             />
 
             <button
@@ -484,21 +484,21 @@ export function MarketView({
               {submitting ? 'Publishing...' : 'List product'}
             </button>
 
-            {formMsg && <p className="text-xs text-[#ffe9a0]">{formMsg}</p>}
+            {formMsg && <p className="text-xs text-[var(--c-warn-text)]">{formMsg}</p>}
           </div>
         </div>
       ) : (
         <div className="space-y-3.5">
           {(selectedCategory || mview === 'Saved') && (
             <div className="flex items-center justify-between">
-              <h3 className="text-base font-bold text-[#e8e9eb]">
+              <h3 className="text-base font-bold text-[var(--c-text)]">
                 {selectedCategory || 'Saved items'}
               </h3>
               {selectedCategory && (
                 <button
                   type="button"
                   onClick={() => setSelectedCategory('')}
-                  className="text-xs font-medium text-[#6cc85a] hover:underline cursor-pointer"
+                  className="text-xs font-medium text-[var(--c-accent-bright)] hover:underline cursor-pointer"
                 >
                   Clear filter
                 </button>
@@ -507,19 +507,19 @@ export function MarketView({
           )}
 
           <div className="relative">
-            <Search className="w-4 h-4 text-[#9aa0a6] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <Search className="w-4 h-4 text-[var(--c-text-dim)] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Search products"
               aria-label="Search products"
-              className="w-full h-11 pl-10 pr-4 rounded-xl bg-[#2a2c30] border border-[#3d4147] text-sm text-[#e8e9eb] placeholder:text-[#9aa0a6] focus:outline-none focus:border-[#6cc85a]"
+              className="w-full h-11 pl-10 pr-4 rounded-xl bg-[var(--c-raised)] border border-[var(--c-line-input)] text-sm text-[var(--c-text)] placeholder:text-[var(--c-text-dim)] focus:outline-none focus:border-[var(--c-accent-bright)]"
             />
           </div>
 
           {filteredItems.length === 0 ? (
-            <p className="text-sm text-[#9aa0a6] py-6 text-center">
+            <p className="text-sm text-[var(--c-text-dim)] py-6 text-center">
               {mview === 'Your listings'
                 ? 'You have not listed anything yet.'
                 : 'No products found yet. Be the first to sell something!'}
@@ -531,14 +531,14 @@ export function MarketView({
                   key={p.id}
                   type="button"
                   onClick={() => openProduct(p)}
-                  className="bg-[#202124] rounded-2xl overflow-hidden text-left border border-[#34373c]/80 hover:border-[#6cc85a]/60 transition-colors cursor-pointer"
+                  className="bg-[var(--c-surface)] rounded-2xl overflow-hidden text-left border border-[var(--c-line)]/80 hover:border-[var(--c-accent-bright)]/60 transition-colors cursor-pointer"
                 >
                   <ProductThumb product={p} />
                   <div className="p-2.5">
-                    <p className="text-sm font-semibold text-[#e8e9eb] truncate tabular-nums">
+                    <p className="text-sm font-semibold text-[var(--c-text)] truncate tabular-nums">
                       {p.price === 0 ? 'Free' : `$${p.price}`} · {p.title}
                     </p>
-                    <p className="text-xs text-[#9aa0a6] mt-0.5 truncate">
+                    <p className="text-xs text-[var(--c-text-dim)] mt-0.5 truncate">
                       {p.sold ? 'Sold' : p.sellerId === me.uid ? 'Your listing' : p.sellerName}
                     </p>
                   </div>

@@ -36,9 +36,9 @@ export class ErrorBoundary extends React.Component<{ children: React.ReactNode }
   render() {
     if (this.state.hasError) {
       return (
-        <div className="min-h-dvh bg-[#141516] text-[#e8e9eb] flex items-center justify-center p-6">
-          <div className="w-full max-w-sm bg-[#202124] border border-[#34373c] rounded-2xl p-6 text-center space-y-4">
-            <h1 className="text-xl font-extrabold text-[#9fe08f]">Conect</h1>
+        <div className="min-h-dvh bg-[var(--c-canvas)] text-[var(--c-text)] flex items-center justify-center p-6">
+          <div className="w-full max-w-sm bg-[var(--c-surface)] border border-[var(--c-line)] rounded-2xl p-6 text-center space-y-4">
+            <h1 className="text-xl font-extrabold text-[var(--c-accent-text)]">Conect</h1>
             <p className="text-sm text-[#c8ccd0]">{this.state.message}</p>
             <button
               type="button"

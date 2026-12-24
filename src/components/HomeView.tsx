@@ -79,7 +79,7 @@ export function HomeView({
       <Composer me={me} onOpenProfile={() => onOpenUser(me.uid)} />
 
       {notice && (
-        <p className="mx-3 sm:mx-0 text-xs text-[#ffe9a0] bg-[#4a3f10] rounded-lg px-3 py-2">
+        <p className="mx-3 sm:mx-0 text-xs text-[var(--c-warn-text)] bg-[var(--c-warn-bg)] rounded-lg px-3 py-2">
           {notice}
         </p>
       )}
@@ -89,15 +89,15 @@ export function HomeView({
           type="button"
           disabled={uploadingStory}
           onClick={() => storyInputRef.current?.click()}
-          className="relative flex-none w-[108px] h-[172px] rounded-2xl overflow-hidden bg-[#202124] border border-[#34373c] text-white cursor-pointer disabled:opacity-60"
+          className="relative flex-none w-[108px] h-[172px] rounded-2xl overflow-hidden bg-[var(--c-surface)] border border-[var(--c-line)] text-[var(--c-text)] cursor-pointer disabled:opacity-60"
         >
           <span
-            className="absolute inset-x-0 top-0 bottom-12 bg-[#1c7c0f] bg-cover bg-center flex items-center justify-center text-3xl font-bold"
+            className="absolute inset-x-0 top-0 bottom-12 bg-[#1c7c0f] text-white bg-cover bg-center flex items-center justify-center text-3xl font-bold"
             style={me.avatarUrl ? { backgroundImage: `url(${me.avatarUrl})` } : undefined}
           >
             {!me.avatarUrl && getPersonInitial(me.displayName)}
           </span>
-          <span className="absolute left-1/2 -translate-x-1/2 bottom-8 w-8 h-8 rounded-full bg-[#1c7c0f] border-2 border-[#202124] flex items-center justify-center">
+          <span className="absolute left-1/2 -translate-x-1/2 bottom-8 w-8 h-8 rounded-full bg-[#1c7c0f] border-2 border-[var(--c-surface)] flex items-center justify-center">
             {uploadingStory ? (
               <Loader2 className="w-4 h-4 text-white animate-spin" />
             ) : (
@@ -127,7 +127,7 @@ export function HomeView({
               key={story.id}
               type="button"
               onClick={() => onViewStories(stories, idx)}
-              className="relative flex-none w-[108px] h-[172px] rounded-2xl overflow-hidden bg-[#2a2c30] cursor-pointer"
+              className="relative flex-none w-[108px] h-[172px] rounded-2xl overflow-hidden bg-[var(--c-raised)] cursor-pointer"
             >
               {media.type === 'video' ? (
                 <video
@@ -159,8 +159,8 @@ export function HomeView({
       </div>
 
       {!feed.length ? (
-        <div className="bg-[#202124] rounded-none sm:rounded-2xl p-6 text-center border-y border-x-0 sm:border-x border-[#34373c]/80">
-          <p className="text-sm text-[#b0b3b8]">No posts yet. Be the first to share something!</p>
+        <div className="bg-[var(--c-surface)] rounded-none sm:rounded-2xl p-6 text-center border-y border-x-0 sm:border-x border-[var(--c-line)]/80">
+          <p className="text-sm text-[var(--c-text-muted)]">No posts yet. Be the first to share something!</p>
         </div>
       ) : (
         <div className="space-y-2.5 sm:space-y-3.5">

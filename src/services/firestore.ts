@@ -163,7 +163,10 @@ export async function ensureUserProfile(user: User): Promise<PublicProfile> {
   const path = `profiles/${user.uid}`;
   try {
     const profileRef = doc(db, 'profiles', user.uid);
-    const snap = await getDoc(profileRef);
+    const privateRef = doc(db, 'users', user.uid, 'private', 'info');
+
+    const [snap, privSnap] = await Promise.all([getDoc(profileRef), getDoc(privateRef)]);
+
     const cleanName = clip(
       (user.displayName || user.email?.split('@')[0] || 'Conect User').trim(),
       LIMITS.displayName
@@ -171,30 +174,75 @@ export async function ensureUserProfile(user: User): Promise<PublicProfile> {
     const safeAvatar =
       user.photoURL && user.photoURL.length <= LIMITS.mediaUrl ? user.photoURL : '';
 
+    const writes: Promise<void>[] = [];
+
+    const profileData = snap.exists()
+      ? mapProfile(snap.data() as Record<string, unknown>, user.uid)
+      : null;
+
     if (!snap.exists()) {
-      await setDoc(profileRef, {
-        uid: user.uid,
-        displayName: cleanName,
-        displayNameLower: cleanName.toLowerCase(),
-        avatarUrl: safeAvatar,
-        discoverable: true,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
+      writes.push(
+        setDoc(profileRef, {
+          uid: user.uid,
+          displayName: cleanName,
+          displayNameLower: cleanName.toLowerCase(),
+          avatarUrl: safeAvatar,
+          discoverable: true,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        })
+      );
     }
 
-    const privateRef = doc(db, 'users', user.uid, 'private', 'info');
-    const privSnap = await getDoc(privateRef);
     if (!privSnap.exists()) {
-      await setDoc(privateRef, {
-        ownerId: user.uid,
-        email: clip(user.email || '', LIMITS.email),
-        updatedAt: serverTimestamp(),
-      });
+      writes.push(
+        setDoc(privateRef, {
+          ownerId: user.uid,
+          email: clip(user.email || '', LIMITS.email),
+          updatedAt: serverTimestamp(),
+        })
+      );
     }
 
-    const fresh = await getDoc(profileRef);
-    return mapProfile((fresh.data() || {}) as Record<string, unknown>, user.uid);
+    if (writes.length > 0) {
+      await Promise.all(writes);
+    }
+
+    if (profileData) {
+      return profileData;
+    }
+
+    const now = Date.now();
+    return {
+      uid: user.uid,
+      displayName: cleanName,
+      displayNameLower: cleanName.toLowerCase(),
+      avatarUrl: safeAvatar,
+      coverUrl: '',
+      bio: '',
+      pinned: '',
+      category: '',
+      pageType: '',
+      city: '',
+      hometown: '',
+      work: '',
+      school: '',
+      university: '',
+      hobbies: '',
+      music: '',
+      tv: '',
+      films: '',
+      games: '',
+      sports: '',
+      places: '',
+      links: '',
+      groups: '',
+      offers: '',
+      socialLinks: '',
+      discoverable: true,
+      createdAtMs: now,
+      updatedAtMs: now,
+    };
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, path);
   }

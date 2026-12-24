@@ -28,7 +28,7 @@ export function PWAInstallButton({ variant = 'header' }: PWAInstallButtonProps) 
         <button
           type="button"
           onClick={handleClick}
-          className="mt-3 w-full h-11 px-3.5 rounded-xl bg-[#1f3a1a] hover:bg-[#1c7c0f] text-[#9fe08f] hover:text-white text-sm font-semibold flex items-center justify-center gap-2 transition-colors cursor-pointer"
+          className="mt-3 w-full h-11 px-3.5 rounded-xl bg-[var(--c-accent-soft)] hover:bg-[#1c7c0f] text-[var(--c-accent-text)] hover:text-[var(--c-text-strong)] text-sm font-semibold flex items-center justify-center gap-2 transition-colors cursor-pointer"
         >
           <Download className="w-4 h-4 shrink-0" />
           <span>Install app</span>
@@ -50,16 +50,16 @@ export function PWAInstallButton({ variant = 'header' }: PWAInstallButtonProps) 
           onClick={() => setShowIosGuide(false)}
         >
           <div
-            className="w-full max-w-sm bg-[#202124] border border-[#34373c] rounded-2xl p-5 text-[#e8e9eb] space-y-4"
+            className="w-full max-w-sm bg-[var(--c-surface)] border border-[var(--c-line)] rounded-2xl p-5 text-[var(--c-text)] space-y-4"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between">
-              <h2 className="text-base font-bold text-white">Install Conect</h2>
+              <h2 className="text-base font-bold text-[var(--c-text-strong)]">Install Conect</h2>
               <button
                 type="button"
                 onClick={() => setShowIosGuide(false)}
                 aria-label="Close"
-                className="w-8 h-8 rounded-full flex items-center justify-center text-[#b0b3b8] hover:bg-[#2a2c30] hover:text-white cursor-pointer"
+                className="w-8 h-8 rounded-full flex items-center justify-center text-[var(--c-text-muted)] hover:bg-[var(--c-raised)] hover:text-[var(--c-text-strong)] cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -67,19 +67,19 @@ export function PWAInstallButton({ variant = 'header' }: PWAInstallButtonProps) 
 
             <div className="space-y-3 text-sm text-[#c8ccd0]">
               <p className="flex items-center gap-2.5">
-                <span className="w-7 h-7 rounded-lg bg-[#2a2c30] flex items-center justify-center shrink-0 text-[#9fe08f]">
+                <span className="w-7 h-7 rounded-lg bg-[var(--c-raised)] flex items-center justify-center shrink-0 text-[var(--c-accent-text)]">
                   <Share className="w-4 h-4" />
                 </span>
                 <span>
-                  Tap <strong className="text-white">Share</strong> in Safari.
+                  Tap <strong className="text-[var(--c-text-strong)]">Share</strong> in Safari.
                 </span>
               </p>
               <p className="flex items-center gap-2.5">
-                <span className="w-7 h-7 rounded-lg bg-[#2a2c30] flex items-center justify-center shrink-0 text-[#9fe08f]">
+                <span className="w-7 h-7 rounded-lg bg-[var(--c-raised)] flex items-center justify-center shrink-0 text-[var(--c-accent-text)]">
                   <PlusSquare className="w-4 h-4" />
                 </span>
                 <span>
-                  Choose <strong className="text-white">Add to Home Screen</strong>.
+                  Choose <strong className="text-[var(--c-text-strong)]">Add to Home Screen</strong>.
                 </span>
               </p>
             </div>

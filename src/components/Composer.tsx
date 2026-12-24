@@ -92,13 +92,13 @@ export function Composer({ me, onOpenProfile }: ComposerProps) {
   };
 
   return (
-    <div className="bg-[#202124] rounded-none sm:rounded-2xl p-3.5 border-y border-x-0 sm:border-x border-[#34373c]/80">
+    <div className="bg-[var(--c-surface)] rounded-none sm:rounded-2xl p-3.5 border-y border-x-0 sm:border-x border-[var(--c-line)]/80">
       <div className="flex items-start gap-2.5">
         <button
           type="button"
           onClick={onOpenProfile}
           aria-label="Your profile picture"
-          className="shrink-0 rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6cc85a] cursor-pointer"
+          className="shrink-0 rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--c-accent-bright)] cursor-pointer"
         >
           <Avatar name={me.displayName} src={me.avatarUrl} size="md" />
         </button>
@@ -120,7 +120,7 @@ export function Composer({ me, onOpenProfile }: ComposerProps) {
           }}
           placeholder="What's on your mind?"
           aria-label="What's on your mind?"
-          className="flex-1 min-w-0 min-h-[44px] max-h-[220px] py-2.5 px-4 rounded-2xl bg-[#2a2c30] border border-[#3d4147] text-sm text-[#e8e9eb] placeholder:text-[#9aa0a6] focus:outline-none focus:border-[#6cc85a] resize-none overflow-y-auto whitespace-pre-wrap break-words leading-relaxed disabled:opacity-60"
+          className="flex-1 min-w-0 min-h-[44px] max-h-[220px] py-2.5 px-4 rounded-2xl bg-[var(--c-raised)] border border-[var(--c-line-input)] text-sm text-[var(--c-text)] placeholder:text-[var(--c-text-dim)] focus:outline-none focus:border-[var(--c-accent-bright)] resize-none overflow-y-auto whitespace-pre-wrap break-words leading-relaxed disabled:opacity-60"
         />
 
         <button
@@ -129,12 +129,12 @@ export function Composer({ me, onOpenProfile }: ComposerProps) {
           disabled={busy}
           aria-label="Add photos or videos"
           title="Add photos or videos"
-          className="w-11 h-11 shrink-0 rounded-full flex items-center justify-center text-[#e8e9eb] hover:bg-[#2a2c30] transition-colors cursor-pointer disabled:opacity-50"
+          className="w-11 h-11 shrink-0 rounded-full flex items-center justify-center text-[var(--c-text)] hover:bg-[var(--c-raised)] transition-colors cursor-pointer disabled:opacity-50"
         >
           {busy ? (
-            <Loader2 className="w-5 h-5 text-[#9fe08f] animate-spin" />
+            <Loader2 className="w-5 h-5 text-[var(--c-accent-text)] animate-spin" />
           ) : (
-            <ImagePlus className="w-6 h-6 text-[#9fe08f]" />
+            <ImagePlus className="w-6 h-6 text-[var(--c-accent-text)]" />
           )}
         </button>
         <input
@@ -159,10 +159,10 @@ export function Composer({ me, onOpenProfile }: ComposerProps) {
       )}
 
       {notice && (
-        <p className="mt-2.5 text-xs text-[#ffe9a0] bg-[#4a3f10] rounded-lg px-3 py-2">{notice}</p>
+        <p className="mt-2.5 text-xs text-[var(--c-warn-text)] bg-[var(--c-warn-bg)] rounded-lg px-3 py-2">{notice}</p>
       )}
 
-      <p className="mt-2 text-xs text-[#9aa0a6]">
+      <p className="mt-2 text-xs text-[var(--c-text-dim)]">
         Posts are shared live with everyone on Conect. Videos also appear in Reels.
       </p>
     </div>

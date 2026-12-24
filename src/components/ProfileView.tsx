@@ -253,7 +253,7 @@ export function ProfileView({
           <button
             type="button"
             onClick={() => onSwitchMode('profile')}
-            className="h-11 rounded-xl bg-[#2a2c30] hover:bg-[#34373c] text-[#e8e9eb] text-sm font-semibold inline-flex items-center justify-center gap-2 cursor-pointer"
+            className="h-11 rounded-xl bg-[var(--c-raised)] hover:bg-[var(--c-line)] text-[var(--c-text)] text-sm font-semibold inline-flex items-center justify-center gap-2 cursor-pointer"
           >
             <ArrowLeft className="w-4 h-4" />
             Cancel
@@ -269,11 +269,11 @@ export function ProfileView({
         </div>
 
         {saveNotice && (
-          <p className="text-xs text-[#ffe9a0] bg-[#4a3f10] rounded-lg px-3 py-2">{saveNotice}</p>
+          <p className="text-xs text-[var(--c-warn-text)] bg-[var(--c-warn-bg)] rounded-lg px-3 py-2">{saveNotice}</p>
         )}
 
-        <div className="bg-[#202124] rounded-2xl overflow-hidden pb-4 border border-[#34373c]/80">
-          <label className="relative h-36 bg-[#2a2c30] flex items-center justify-center cursor-pointer overflow-hidden">
+        <div className="bg-[var(--c-surface)] rounded-2xl overflow-hidden pb-4 border border-[var(--c-line)]/80">
+          <label className="relative h-36 bg-[var(--c-raised)] flex items-center justify-center cursor-pointer overflow-hidden">
             {me.coverUrl && (
               <img
                 src={me.coverUrl}
@@ -293,7 +293,7 @@ export function ProfileView({
             />
           </label>
 
-          <label className="relative -mt-12 mx-auto w-28 h-28 rounded-full bg-[#2a2c30] border-4 border-[#202124] flex items-center justify-center cursor-pointer overflow-hidden">
+          <label className="relative -mt-12 mx-auto w-28 h-28 rounded-full bg-[var(--c-raised)] border-4 border-[var(--c-surface)] flex items-center justify-center cursor-pointer overflow-hidden">
             {me.avatarUrl && (
               <img
                 src={me.avatarUrl}
@@ -319,9 +319,9 @@ export function ProfileView({
             <details
               key={section.title}
               open={section.title === 'Intro'}
-              className="bg-[#202124] rounded-2xl p-4 border border-[#34373c]/80"
+              className="bg-[var(--c-surface)] rounded-2xl p-4 border border-[var(--c-line)]/80"
             >
-              <summary className="font-bold text-base text-[#e8e9eb] cursor-pointer">
+              <summary className="font-bold text-base text-[var(--c-text)] cursor-pointer">
                 {section.title}
               </summary>
               <div className="mt-3 space-y-3">
@@ -341,12 +341,12 @@ export function ProfileView({
 
                   return (
                     <label key={field.key} className="block space-y-1.5">
-                      <span className="text-xs font-medium text-[#b0b3b8]">{field.label}</span>
+                      <span className="text-xs font-medium text-[var(--c-text-muted)]">{field.label}</span>
                       {Array.isArray(field.type) ? (
                         <select
                           value={val}
                           onChange={(e) => handleChange(e.target.value)}
-                          className="w-full h-11 px-3 rounded-xl bg-[#2a2c30] border border-[#3d4147] text-sm text-[#e8e9eb] focus:outline-none focus:border-[#6cc85a]"
+                          className="w-full h-11 px-3 rounded-xl bg-[var(--c-raised)] border border-[var(--c-line-input)] text-sm text-[var(--c-text)] focus:outline-none focus:border-[var(--c-accent-bright)]"
                         >
                           <option value="">Choose</option>
                           {field.type.map((opt) => (
@@ -360,14 +360,14 @@ export function ProfileView({
                           value={val}
                           onChange={(e) => handleChange(e.target.value)}
                           rows={2}
-                          className="w-full p-3 rounded-xl bg-[#2a2c30] border border-[#3d4147] text-sm text-[#e8e9eb] focus:outline-none focus:border-[#6cc85a]"
+                          className="w-full p-3 rounded-xl bg-[var(--c-raised)] border border-[var(--c-line-input)] text-sm text-[var(--c-text)] focus:outline-none focus:border-[var(--c-accent-bright)]"
                         />
                       ) : (
                         <input
                           type={field.type || 'text'}
                           value={val}
                           onChange={(e) => handleChange(e.target.value)}
-                          className="w-full h-11 px-3.5 rounded-xl bg-[#2a2c30] border border-[#3d4147] text-sm text-[#e8e9eb] focus:outline-none focus:border-[#6cc85a]"
+                          className="w-full h-11 px-3.5 rounded-xl bg-[var(--c-raised)] border border-[var(--c-line-input)] text-sm text-[var(--c-text)] focus:outline-none focus:border-[var(--c-accent-bright)]"
                         />
                       )}
                     </label>
@@ -399,14 +399,14 @@ export function ProfileView({
         <button
           type="button"
           onClick={() => setShowAllFriends(false)}
-          className="inline-flex items-center gap-1.5 h-10 px-4 rounded-xl bg-[#2a2c30] hover:bg-[#34373c] text-sm font-medium text-[#e8e9eb] cursor-pointer"
+          className="inline-flex items-center gap-1.5 h-10 px-4 rounded-xl bg-[var(--c-raised)] hover:bg-[var(--c-line)] text-sm font-medium text-[var(--c-text)] cursor-pointer"
         >
           <ArrowLeft className="w-4 h-4" />
           Back
         </button>
 
-        <div className="bg-[#202124] rounded-2xl p-4 border border-[#34373c]/80">
-          <h3 className="text-base font-bold text-[#e8e9eb] mb-4">
+        <div className="bg-[var(--c-surface)] rounded-2xl p-4 border border-[var(--c-line)]/80">
+          <h3 className="text-base font-bold text-[var(--c-text)] mb-4">
             Friends ({acceptedFriends.length})
           </h3>
           <div className="grid grid-cols-3 sm:grid-cols-4 gap-3 text-center">
@@ -421,7 +421,7 @@ export function ProfileView({
                 className="flex flex-col items-center gap-1.5 cursor-pointer"
               >
                 <Avatar name={p.displayName} src={p.avatarUrl} size="lg" />
-                <span className="text-xs font-semibold text-[#e8e9eb] truncate max-w-full">
+                <span className="text-xs font-semibold text-[var(--c-text)] truncate max-w-full">
                   {p.displayName}
                 </span>
               </button>
@@ -516,7 +516,7 @@ export function ProfileView({
           <button
             type="button"
             onClick={onBack}
-            className="inline-flex items-center gap-1.5 h-10 px-4 rounded-xl bg-[#2a2c30] hover:bg-[#34373c] text-sm font-medium text-[#e8e9eb] cursor-pointer"
+            className="inline-flex items-center gap-1.5 h-10 px-4 rounded-xl bg-[var(--c-raised)] hover:bg-[var(--c-line)] text-sm font-medium text-[var(--c-text)] cursor-pointer"
           >
             <ArrowLeft className="w-4 h-4" />
             Back
@@ -524,7 +524,7 @@ export function ProfileView({
         </div>
       )}
 
-      <div className="bg-[#202124] rounded-none sm:rounded-2xl overflow-hidden pb-5 text-center border-b border-x-0 sm:border border-[#34373c]/80">
+      <div className="bg-[var(--c-surface)] rounded-none sm:rounded-2xl overflow-hidden pb-5 text-center border-b border-x-0 sm:border border-[var(--c-line)]/80">
         <div
           className="h-36 bg-[#2f3237] bg-cover bg-center"
           style={
@@ -538,26 +538,26 @@ export function ProfileView({
             name={targetProfile.displayName}
             src={targetProfile.avatarUrl}
             size="xl"
-            className="border-4 border-[#202124]"
+            className="border-4 border-[var(--c-surface)]"
           />
         </div>
-        <h2 className="text-xl font-bold text-[#e8e9eb] mt-2.5">{targetProfile.displayName}</h2>
+        <h2 className="text-xl font-bold text-[var(--c-text)] mt-2.5">{targetProfile.displayName}</h2>
         {targetProfile.category && (
-          <p className="text-xs text-[#9aa0a6] mt-0.5">{targetProfile.category}</p>
+          <p className="text-xs text-[var(--c-text-dim)] mt-0.5">{targetProfile.category}</p>
         )}
-        <p className="text-xs font-semibold text-[#b0b3b8] mt-1.5 tabular-nums">
+        <p className="text-xs font-semibold text-[var(--c-text-muted)] mt-1.5 tabular-nums">
           {isMe ? `${acceptedFriends.length} friends · ` : ''}
           {userPosts.length} posts
         </p>
         {targetProfile.bio && (
-          <p className="text-sm text-[#d0d3d8] max-w-sm mx-auto mt-2 px-4 whitespace-pre-wrap">
+          <p className="text-sm text-[var(--c-text-soft)] max-w-sm mx-auto mt-2 px-4 whitespace-pre-wrap">
             {targetProfile.bio}
           </p>
         )}
       </div>
 
       {saveNotice && (
-        <p className="mx-3 sm:mx-0 text-xs text-[#ffe9a0] bg-[#4a3f10] rounded-lg px-3 py-2">
+        <p className="mx-3 sm:mx-0 text-xs text-[var(--c-warn-text)] bg-[var(--c-warn-bg)] rounded-lg px-3 py-2">
           {saveNotice}
         </p>
       )}
@@ -578,7 +578,7 @@ export function ProfileView({
               <button
                 type="button"
                 onClick={() => storyInputRef.current?.click()}
-                className="h-11 rounded-xl bg-[#2a2c30] hover:bg-[#34373c] text-[#e8e9eb] text-sm font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                className="h-11 rounded-xl bg-[var(--c-raised)] hover:bg-[var(--c-line)] text-[var(--c-text)] text-sm font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
               >
                 <Plus className="w-4 h-4" />
                 Add to story
@@ -596,7 +596,7 @@ export function ProfileView({
             <button
               type="button"
               onClick={() => void signOut(auth)}
-              className="w-full h-11 rounded-xl bg-[#2a2c30] hover:bg-[#34373c] text-[#e8e9eb] text-sm font-semibold inline-flex items-center justify-center gap-2 cursor-pointer"
+              className="w-full h-11 rounded-xl bg-[var(--c-raised)] hover:bg-[var(--c-line)] text-[var(--c-text)] text-sm font-semibold inline-flex items-center justify-center gap-2 cursor-pointer"
             >
               <LogOut className="w-4 h-4" />
               Sign out
@@ -618,7 +618,7 @@ export function ProfileView({
                 <button
                   type="button"
                   onClick={() => void removeFriendship(relationWithTarget.id)}
-                  className="h-11 rounded-xl bg-[#2a2c30] hover:bg-[#34373c] text-[#e8e9eb] text-sm font-semibold cursor-pointer"
+                  className="h-11 rounded-xl bg-[var(--c-raised)] hover:bg-[var(--c-line)] text-[var(--c-text)] text-sm font-semibold cursor-pointer"
                 >
                   Unfriend
                 </button>
@@ -627,7 +627,7 @@ export function ProfileView({
                 <button
                   type="button"
                   onClick={() => void acceptFriendRequest(relationWithTarget.id)}
-                  className="h-11 rounded-xl bg-[#1f4a1a] hover:bg-[#1c7c0f] text-[#9fe08f] hover:text-white text-sm font-semibold cursor-pointer"
+                  className="h-11 rounded-xl bg-[var(--c-accent-soft2)] hover:bg-[#1c7c0f] text-[var(--c-accent-text)] hover:text-[var(--c-text-strong)] text-sm font-semibold cursor-pointer"
                 >
                   Accept request
                 </button>
@@ -635,7 +635,7 @@ export function ProfileView({
                 <button
                   type="button"
                   onClick={() => void removeFriendship(relationWithTarget.id)}
-                  className="h-11 rounded-xl bg-[#2a2c30] hover:bg-[#34373c] text-[#e8e9eb] text-sm font-semibold cursor-pointer"
+                  className="h-11 rounded-xl bg-[var(--c-raised)] hover:bg-[var(--c-line)] text-[var(--c-text)] text-sm font-semibold cursor-pointer"
                 >
                   Cancel request
                 </button>
@@ -643,7 +643,7 @@ export function ProfileView({
                 <button
                   type="button"
                   onClick={() => void sendFriendRequest(me.uid, targetProfile.uid)}
-                  className="h-11 rounded-xl bg-[#2a2c30] hover:bg-[#34373c] text-[#e8e9eb] text-sm font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                  className="h-11 rounded-xl bg-[var(--c-raised)] hover:bg-[var(--c-line)] text-[var(--c-text)] text-sm font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
                 >
                   <UserPlus className="w-4 h-4" />
                   Add friend
@@ -655,7 +655,7 @@ export function ProfileView({
               <button
                 type="button"
                 onClick={() => onStartCall(targetProfile, false)}
-                className="h-10 rounded-xl bg-[#2a2c30] hover:bg-[#34373c] text-[#e8e9eb] text-sm font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                className="h-10 rounded-xl bg-[var(--c-raised)] hover:bg-[var(--c-line)] text-[var(--c-text)] text-sm font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
               >
                 <Phone className="w-4 h-4" />
                 Audio call
@@ -663,7 +663,7 @@ export function ProfileView({
               <button
                 type="button"
                 onClick={() => onStartCall(targetProfile, true)}
-                className="h-10 rounded-xl bg-[#2a2c30] hover:bg-[#34373c] text-[#e8e9eb] text-sm font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                className="h-10 rounded-xl bg-[var(--c-raised)] hover:bg-[var(--c-line)] text-[var(--c-text)] text-sm font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
               >
                 <Video className="w-4 h-4" />
                 Video call
@@ -679,7 +679,7 @@ export function ProfileView({
               type="button"
               onClick={() => setTab(t)}
               className={`h-10 px-4 rounded-full text-sm font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
-                tab === t ? 'bg-[#1f4a1a] text-[#9fe08f]' : 'text-[#b0b3b8] hover:bg-[#2a2c30]'
+                tab === t ? 'bg-[var(--c-accent-soft2)] text-[var(--c-accent-text)]' : 'text-[var(--c-text-muted)] hover:bg-[var(--c-raised)]'
               }`}
             >
               {t}
@@ -689,7 +689,7 @@ export function ProfileView({
       </div>
 
       {tab === 'Events' ? (
-        <div className="bg-[#202124] rounded-none sm:rounded-2xl p-6 text-center text-sm text-[#9aa0a6] border-y border-x-0 sm:border-x border-[#34373c]/80">
+        <div className="bg-[var(--c-surface)] rounded-none sm:rounded-2xl p-6 text-center text-sm text-[var(--c-text-dim)] border-y border-x-0 sm:border-x border-[var(--c-line)]/80">
           No events yet.
         </div>
       ) : tab !== 'All' ? (
@@ -707,22 +707,22 @@ export function ProfileView({
             ))}
           </div>
         ) : (
-          <div className="bg-[#202124] rounded-none sm:rounded-2xl p-6 text-center text-sm text-[#9aa0a6] border-y border-x-0 sm:border-x border-[#34373c]/80">
+          <div className="bg-[var(--c-surface)] rounded-none sm:rounded-2xl p-6 text-center text-sm text-[var(--c-text-dim)] border-y border-x-0 sm:border-x border-[var(--c-line)]/80">
             Nothing here yet.
           </div>
         )
       ) : (
         <div className="space-y-3 sm:space-y-4">
-          <div className="bg-[#202124] rounded-none sm:rounded-2xl p-4 border-y border-x-0 sm:border-x border-[#34373c]/80 space-y-2">
-            <h3 className="text-sm font-bold text-[#e8e9eb]">At a glance</h3>
+          <div className="bg-[var(--c-surface)] rounded-none sm:rounded-2xl p-4 border-y border-x-0 sm:border-x border-[var(--c-line)]/80 space-y-2">
+            <h3 className="text-sm font-bold text-[var(--c-text)]">At a glance</h3>
             {glanceRows.length === 0 ? (
-              <p className="text-sm text-[#9aa0a6]">
+              <p className="text-sm text-[var(--c-text-dim)]">
                 {isMe ? 'Tap Edit profile to add your details.' : 'No details shared yet.'}
               </p>
             ) : (
               glanceRows.map((row) => (
-                <p key={row.label} className="text-sm text-[#d0d3d8] flex items-center gap-2.5">
-                  <row.icon className="w-4 h-4 text-[#9fe08f] shrink-0" />
+                <p key={row.label} className="text-sm text-[var(--c-text-soft)] flex items-center gap-2.5">
+                  <row.icon className="w-4 h-4 text-[var(--c-accent-text)] shrink-0" />
                   <span>
                     {row.label}
                     {row.value}
@@ -733,16 +733,16 @@ export function ProfileView({
           </div>
 
           {isMe && (
-            <div className="bg-[#202124] rounded-none sm:rounded-2xl p-4 border-y border-x-0 sm:border-x border-[#34373c]/80">
+            <div className="bg-[var(--c-surface)] rounded-none sm:rounded-2xl p-4 border-y border-x-0 sm:border-x border-[var(--c-line)]/80">
               <div className="flex items-center justify-between mb-3">
-                <h3 className="text-sm font-bold text-[#e8e9eb] tabular-nums">
+                <h3 className="text-sm font-bold text-[var(--c-text)] tabular-nums">
                   Friends ({acceptedFriends.length})
                 </h3>
                 {acceptedFriends.length > 0 && (
                   <button
                     type="button"
                     onClick={() => setShowAllFriends(true)}
-                    className="text-sm font-semibold text-[#6cc85a] hover:underline cursor-pointer"
+                    className="text-sm font-semibold text-[var(--c-accent-bright)] hover:underline cursor-pointer"
                   >
                     See all
                   </button>
@@ -758,7 +758,7 @@ export function ProfileView({
                       className="flex flex-col items-center gap-1.5 cursor-pointer"
                     >
                       <Avatar name={p.displayName} src={p.avatarUrl} size="lg" />
-                      <span className="text-xs font-semibold text-[#e8e9eb] truncate max-w-full">
+                      <span className="text-xs font-semibold text-[var(--c-text)] truncate max-w-full">
                         {p.displayName}
                       </span>
                     </button>
@@ -784,17 +784,17 @@ export function ProfileView({
                   <button
                     type="button"
                     onClick={() => highlightInputRef.current?.click()}
-                    className="relative flex-none w-[108px] h-[168px] rounded-2xl overflow-hidden bg-[#202124] border border-[#34373c] text-white cursor-pointer"
+                    className="relative flex-none w-[108px] h-[168px] rounded-2xl overflow-hidden bg-[var(--c-surface)] border border-[var(--c-line)] text-[var(--c-text)] cursor-pointer"
                   >
                     <span
-                      className="absolute inset-x-0 top-0 bottom-12 bg-[#1c7c0f] bg-cover bg-center flex items-center justify-center text-3xl font-bold"
+                      className="absolute inset-x-0 top-0 bottom-12 bg-[#1c7c0f] text-white bg-cover bg-center flex items-center justify-center text-3xl font-bold"
                       style={
                         me.avatarUrl ? { backgroundImage: `url(${me.avatarUrl})` } : undefined
                       }
                     >
                       {!me.avatarUrl && getPersonInitial(me.displayName)}
                     </span>
-                    <span className="absolute left-1/2 -translate-x-1/2 bottom-8 w-8 h-8 rounded-full bg-[#1c7c0f] border-2 border-[#202124] flex items-center justify-center">
+                    <span className="absolute left-1/2 -translate-x-1/2 bottom-8 w-8 h-8 rounded-full bg-[#1c7c0f] border-2 border-[var(--c-surface)] flex items-center justify-center">
                       <Plus className="w-4 h-4 text-white" />
                     </span>
                     <span className="absolute inset-x-1 bottom-2 text-xs font-semibold text-center leading-tight">
@@ -819,7 +819,7 @@ export function ProfileView({
                     key={h.id}
                     type="button"
                     onClick={() => onViewStories(highlights, idx)}
-                    className="relative flex-none w-[108px] h-[168px] rounded-2xl overflow-hidden bg-[#2a2c30] cursor-pointer"
+                    className="relative flex-none w-[108px] h-[168px] rounded-2xl overflow-hidden bg-[var(--c-raised)] cursor-pointer"
                   >
                     {media.type === 'video' ? (
                       <video
@@ -837,13 +837,13 @@ export function ProfileView({
             </div>
           )}
 
-          <h3 className="text-base font-bold text-[#e8e9eb] px-3 sm:px-0">Posts</h3>
+          <h3 className="text-base font-bold text-[var(--c-text)] px-3 sm:px-0">Posts</h3>
 
           {isMe && <Composer me={me} onOpenProfile={() => onSwitchMode('profile')} />}
 
           <div className="space-y-2.5 sm:space-y-3.5">
             {userPosts.length === 0 ? (
-              <div className="bg-[#202124] rounded-none sm:rounded-2xl p-6 text-center text-sm text-[#9aa0a6] border-y border-x-0 sm:border-x border-[#34373c]/80">
+              <div className="bg-[var(--c-surface)] rounded-none sm:rounded-2xl p-6 text-center text-sm text-[var(--c-text-dim)] border-y border-x-0 sm:border-x border-[var(--c-line)]/80">
                 No posts yet.
               </div>
             ) : (
