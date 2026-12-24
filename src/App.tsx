@@ -193,7 +193,16 @@ export default function App() {
 
   // Auth readiness gate (render immediately from Auth cache; sync Firestore profile in parallel)
   useEffect(() => {
+    let retryTimer: number | null = null;
+    const clearRetry = () => {
+      if (retryTimer !== null) {
+        window.clearTimeout(retryTimer);
+        retryTimer = null;
+      }
+    };
+
     const unsub = onAuthStateChanged(auth, (user) => {
+      clearRetry();
       setFbUser(user);
       if (!user) {
         setMe(null);
@@ -251,15 +260,24 @@ export default function App() {
       );
       setAuthReady(true);
 
-      void ensureUserProfile(user)
-        .then((profile) => {
-          setMe((prev) => (prev && prev.uid === user.uid ? profile : prev));
-        })
-        .catch((err) => {
-          console.error('Failed to bootstrap profile:', err);
-        });
+      const bootstrap = (attempt: number) => {
+        void ensureUserProfile(user)
+          .then((profile) => {
+            setMe((prev) => (prev && prev.uid === user.uid ? profile : prev));
+          })
+          .catch((err) => {
+            console.error('Failed to bootstrap profile:', err);
+            if (attempt === 0 && auth.currentUser?.uid === user.uid) {
+              retryTimer = window.setTimeout(() => bootstrap(1), 3000);
+            }
+          });
+      };
+      bootstrap(0);
     });
-    return unsub;
+    return () => {
+      clearRetry();
+      unsub();
+    };
   }, []);
 
   // Real-time cloud subscriptions once authenticated

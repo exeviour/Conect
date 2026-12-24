@@ -25,7 +25,11 @@ service cloud.firestore {
     }
 
     function isVerified() {
-      return isSignedIn() && request.auth.token.email_verified == true;
+      return isSignedIn() && (
+        request.auth.token.email_verified == true
+        || ('firebase' in request.auth.token
+            && request.auth.token.firebase.sign_in_provider == 'google.com')
+      );
     }
 
     function isOwner(uid) {

@@ -154,24 +154,29 @@ export function ProfileView({
   const [publicDraft, setPublicDraft] = useState<Record<string, string>>({});
   const [privateDraft, setPrivateDraft] = useState<Record<string, string>>({});
   const [savingEdit, setSavingEdit] = useState(false);
+  const [uploadingKind, setUploadingKind] = useState<'cover' | 'avatar' | null>(null);
   const storyInputRef = useRef<HTMLInputElement>(null);
   const highlightInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (!isMe) return;
-    void getPrivateUserInfo(me.uid).then((info) => {
-      setPrivateInfo(info);
-      setPrivateDraft({
-        birthday: info?.birthday || '',
-        relationship: info?.relationship || '',
-        gender: info?.gender || '',
-        languages: info?.languages || '',
-        family: info?.family || '',
-        phone: info?.phone || '',
-        email: info?.email || '',
-        mediaKit: info?.mediaKit || '',
+    void getPrivateUserInfo(me.uid)
+      .then((info) => {
+        setPrivateInfo(info);
+        setPrivateDraft({
+          birthday: info?.birthday || '',
+          relationship: info?.relationship || '',
+          gender: info?.gender || '',
+          languages: info?.languages || '',
+          family: info?.family || '',
+          phone: info?.phone || '',
+          email: info?.email || '',
+          mediaKit: info?.mediaKit || '',
+        });
+      })
+      .catch(() => {
+        // Ignore private info fetch errors on initial load
       });
-    });
     setPublicDraft({
       displayName: me.displayName || '',
       bio: me.bio || '',
@@ -199,8 +204,9 @@ export function ProfileView({
     ) => {
       const file = e.target.files?.[0];
       e.target.value = '';
-      if (!file) return;
-      setSaveNotice(`Uploading ${kind} photo...`);
+      if (!file || uploadingKind) return;
+      setUploadingKind(kind);
+      setSaveNotice(`Uploading ${kind === 'avatar' ? 'profile' : 'cover'} photo...`);
       try {
         const uploaded = await uploadMediaFile(
           me.uid,
@@ -213,6 +219,8 @@ export function ProfileView({
         setSaveNotice('Photo saved.');
       } catch (err) {
         setSaveNotice(getFriendlyError(err, 'Could not upload photo.'));
+      } finally {
+        setUploadingKind(null);
       }
     };
 
@@ -289,6 +297,7 @@ export function ProfileView({
               type="file"
               accept="image/*"
               hidden
+              disabled={uploadingKind !== null}
               onChange={(e) => void handlePhotoUpload(e, 'cover')}
             />
           </label>
@@ -309,6 +318,7 @@ export function ProfileView({
               type="file"
               accept="image/*"
               hidden
+              disabled={uploadingKind !== null}
               onChange={(e) => void handlePhotoUpload(e, 'avatar')}
             />
           </label>

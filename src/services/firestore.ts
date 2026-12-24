@@ -17,7 +17,7 @@ import {
   type Unsubscribe,
 } from 'firebase/firestore';
 import type { User } from 'firebase/auth';
-import { OperationType, db, handleFirestoreError } from '../lib/firebase';
+import { OperationType, auth, db, handleFirestoreError } from '../lib/firebase';
 import type {
   Bookmark,
   CloudCall,
@@ -159,92 +159,120 @@ function mapCall(data: Record<string, unknown>, id: string): CloudCall {
 }
 
 // ---------- Profiles & Private User Info ----------
+const inFlightEnsures = new Map<string, Promise<PublicProfile>>();
+
+async function waitForInFlightEnsure(uid: string): Promise<void> {
+  const pending = inFlightEnsures.get(uid);
+  if (pending) {
+    try {
+      await pending;
+    } catch {
+      // Allow caller to handle or recreate the doc cleanly
+    }
+  }
+}
+
 export async function ensureUserProfile(user: User): Promise<PublicProfile> {
-  const path = `profiles/${user.uid}`;
+  const existing = inFlightEnsures.get(user.uid);
+  if (existing) return existing;
+
+  const task = (async (): Promise<PublicProfile> => {
+    const path = `profiles/${user.uid}`;
+    try {
+      const profileRef = doc(db, 'profiles', user.uid);
+      const privateRef = doc(db, 'users', user.uid, 'private', 'info');
+
+      const [snap, privSnap] = await Promise.all([getDoc(profileRef), getDoc(privateRef)]);
+
+      const rawName =
+        (user.displayName || '').trim() ||
+        (user.email?.split('@')[0] || '').trim() ||
+        'Conect User';
+      const cleanName = clip(rawName, LIMITS.displayName) || 'Conect User';
+      const safeAvatar =
+        user.photoURL && user.photoURL.length <= LIMITS.mediaUrl ? user.photoURL : '';
+
+      const writes: Promise<void>[] = [];
+
+      const profileData = snap.exists()
+        ? mapProfile(snap.data() as Record<string, unknown>, user.uid)
+        : null;
+
+      if (!snap.exists()) {
+        writes.push(
+          setDoc(profileRef, {
+            uid: user.uid,
+            displayName: cleanName,
+            displayNameLower: cleanName.toLowerCase(),
+            avatarUrl: safeAvatar,
+            discoverable: true,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          })
+        );
+      }
+
+      if (!privSnap.exists()) {
+        writes.push(
+          setDoc(privateRef, {
+            ownerId: user.uid,
+            email: clip(user.email || '', LIMITS.email),
+            updatedAt: serverTimestamp(),
+          })
+        );
+      }
+
+      if (writes.length > 0) {
+        await Promise.all(writes);
+      }
+
+      if (profileData) {
+        return profileData;
+      }
+
+      const now = Date.now();
+      return {
+        uid: user.uid,
+        displayName: cleanName,
+        displayNameLower: cleanName.toLowerCase(),
+        avatarUrl: safeAvatar,
+        coverUrl: '',
+        bio: '',
+        pinned: '',
+        category: '',
+        pageType: '',
+        city: '',
+        hometown: '',
+        work: '',
+        school: '',
+        university: '',
+        hobbies: '',
+        music: '',
+        tv: '',
+        films: '',
+        games: '',
+        sports: '',
+        places: '',
+        links: '',
+        groups: '',
+        offers: '',
+        socialLinks: '',
+        discoverable: true,
+        createdAtMs: now,
+        updatedAtMs: now,
+      };
+    } catch (err) {
+      handleFirestoreError(err, OperationType.WRITE, path);
+    }
+  })();
+
+  inFlightEnsures.set(user.uid, task);
   try {
-    const profileRef = doc(db, 'profiles', user.uid);
-    const privateRef = doc(db, 'users', user.uid, 'private', 'info');
-
-    const [snap, privSnap] = await Promise.all([getDoc(profileRef), getDoc(privateRef)]);
-
-    const cleanName = clip(
-      (user.displayName || user.email?.split('@')[0] || 'Conect User').trim(),
-      LIMITS.displayName
-    );
-    const safeAvatar =
-      user.photoURL && user.photoURL.length <= LIMITS.mediaUrl ? user.photoURL : '';
-
-    const writes: Promise<void>[] = [];
-
-    const profileData = snap.exists()
-      ? mapProfile(snap.data() as Record<string, unknown>, user.uid)
-      : null;
-
-    if (!snap.exists()) {
-      writes.push(
-        setDoc(profileRef, {
-          uid: user.uid,
-          displayName: cleanName,
-          displayNameLower: cleanName.toLowerCase(),
-          avatarUrl: safeAvatar,
-          discoverable: true,
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        })
-      );
+    return await task;
+  } finally {
+    if (inFlightEnsures.get(user.uid) === task) {
+      inFlightEnsures.delete(user.uid);
     }
-
-    if (!privSnap.exists()) {
-      writes.push(
-        setDoc(privateRef, {
-          ownerId: user.uid,
-          email: clip(user.email || '', LIMITS.email),
-          updatedAt: serverTimestamp(),
-        })
-      );
-    }
-
-    if (writes.length > 0) {
-      await Promise.all(writes);
-    }
-
-    if (profileData) {
-      return profileData;
-    }
-
-    const now = Date.now();
-    return {
-      uid: user.uid,
-      displayName: cleanName,
-      displayNameLower: cleanName.toLowerCase(),
-      avatarUrl: safeAvatar,
-      coverUrl: '',
-      bio: '',
-      pinned: '',
-      category: '',
-      pageType: '',
-      city: '',
-      hometown: '',
-      work: '',
-      school: '',
-      university: '',
-      hobbies: '',
-      music: '',
-      tv: '',
-      films: '',
-      games: '',
-      sports: '',
-      places: '',
-      links: '',
-      groups: '',
-      offers: '',
-      socialLinks: '',
-      discoverable: true,
-      createdAtMs: now,
-      updatedAtMs: now,
-    };
-  } catch (err) {
-    handleFirestoreError(err, OperationType.WRITE, path);
   }
 }
 
@@ -333,7 +361,31 @@ export async function updatePublicProfile(
   if (patch.socialLinks !== undefined) clean.socialLinks = clip(patch.socialLinks, LIMITS.shortField);
 
   try {
-    await updateDoc(doc(db, 'profiles', uid), clean);
+    await waitForInFlightEnsure(uid);
+    const profileRef = doc(db, 'profiles', uid);
+    const snap = await getDoc(profileRef);
+    if (!snap.exists()) {
+      const u = auth.currentUser;
+      const rawFallback =
+        (u?.displayName || '').trim() ||
+        (u?.email?.split('@')[0] || '').trim() ||
+        'Conect User';
+      const fallbackName = clip(rawFallback, LIMITS.displayName) || 'Conect User';
+      const safeAvatar =
+        u?.photoURL && u.photoURL.length <= LIMITS.mediaUrl ? u.photoURL : '';
+      await setDoc(profileRef, {
+        uid,
+        displayName: fallbackName,
+        displayNameLower: fallbackName.toLowerCase(),
+        avatarUrl: safeAvatar,
+        ...clean,
+        discoverable: true,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await updateDoc(profileRef, clean);
+    }
   } catch (err) {
     handleFirestoreError(err, OperationType.UPDATE, path);
   }
@@ -360,7 +412,19 @@ export async function updatePrivateUserInfo(
   if (patch.mediaKit !== undefined) clean.mediaKit = clip(patch.mediaKit, LIMITS.mediaKit);
 
   try {
-    await updateDoc(doc(db, 'users', uid, 'private', 'info'), clean);
+    await waitForInFlightEnsure(uid);
+    const privateRef = doc(db, 'users', uid, 'private', 'info');
+    const snap = await getDoc(privateRef);
+    if (!snap.exists()) {
+      await setDoc(privateRef, {
+        ownerId: uid,
+        email: clip(auth.currentUser?.email || '', LIMITS.email),
+        ...clean,
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await updateDoc(privateRef, clean);
+    }
   } catch (err) {
     handleFirestoreError(err, OperationType.UPDATE, path);
   }
@@ -519,6 +583,7 @@ export async function createCloudPost(params: {
   const postId = makeDocId('post');
   const path = `posts/${postId}`;
   try {
+    await waitForInFlightEnsure(params.author.uid);
     await setDoc(doc(db, 'posts', postId), {
       authorId: params.author.uid,
       authorName: clip(params.author.displayName, LIMITS.displayName),
