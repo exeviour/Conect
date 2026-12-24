@@ -5,12 +5,13 @@ import path from 'path';
 import {defineConfig} from 'vite';
 import {VitePWA} from 'vite-plugin-pwa';
 
-export default defineConfig(() => {
+export default defineConfig(({command}) => {
   return {
     plugins: [
       react(),
       tailwindcss(),
       VitePWA({
+        disable: command === 'serve',
         registerType: 'autoUpdate',
         includeAssets: [
           'icon.svg',
@@ -64,7 +65,7 @@ export default defineConfig(() => {
           ],
           globIgnores: ['**/assets/aistudio/**', 'push-sw.js'],
           navigateFallback: '/index.html',
-          navigateFallbackDenylist: [/^\/__\//, /^\/api\//, /^\/privacy/, /^\/terms/],
+          navigateFallbackDenylist: [/^\/__\//, /^\/api\//, /^\/\.well-known\//, /^\/privacy/, /^\/terms/],
           runtimeCaching: [
             {
               urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,

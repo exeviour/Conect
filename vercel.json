@@ -17,8 +17,19 @@
       "destination": "/terms.html"
     },
     {
-      "source": "/((?!api/|__/|privacy|terms).*)",
+      "source": "/((?!api/|__/|\\.well-known/|privacy|terms).*)",
       "destination": "/index.html"
+    }
+  ],
+  "headers": [
+    {
+      "source": "/.well-known/assetlinks.json",
+      "headers": [
+        {
+          "key": "Content-Type",
+          "value": "application/json"
+        }
+      ]
     }
   ]
 }
