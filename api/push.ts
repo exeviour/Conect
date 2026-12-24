@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import webpush, { type PushSubscription } from 'web-push';
+import { setVapidDetails, sendNotification, type PushSubscription } from 'web-push';
 import { createRemoteJWKSet, jwtVerify } from 'jose';
 
 const FIREBASE_PROJECT_ID = 'gen-lang-client-0004233798';
@@ -277,7 +277,7 @@ export async function POST(request: Request): Promise<Response> {
       };
     }
 
-    webpush.setVapidDetails(config.subject, config.publicKey, config.privateKey);
+    setVapidDetails(config.subject, config.publicKey, config.privateKey);
     const payloadString = JSON.stringify(payloadObj);
     const expiredDeviceIds: string[] = [];
     let sent = 0;
@@ -290,7 +290,7 @@ export async function POST(request: Request): Promise<Response> {
           return;
         }
         try {
-          await webpush.sendNotification(sub, payloadString, {
+          await sendNotification(sub, payloadString, {
             TTL: body.kind === 'call' ? 45 : 3600,
             urgency: body.kind === 'call' ? 'high' : 'normal',
           });
