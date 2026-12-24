@@ -65,15 +65,22 @@ export function useNotifications() {
   }, [enabled, persistEnabled]);
 
   const showSystemNotification = useCallback(
-    async (title: string, body: string, tag?: string) => {
+    async (
+      title: string,
+      body: string,
+      tag?: string,
+      extra?: { requireInteraction?: boolean; vibrate?: number[] }
+    ) => {
       if (typeof window === 'undefined' || !('Notification' in window)) return;
       if (!enabled || Notification.permission !== 'granted') return;
 
-      const options: NotificationOptions = {
+      const options: NotificationOptions & { renotify?: boolean; vibrate?: number[] } = {
         body,
         icon: '/pwa-192x192.png',
         badge: '/pwa-192x192.png',
         tag: tag || 'conect-alert',
+        ...(extra?.requireInteraction ? { requireInteraction: true, renotify: true } : {}),
+        ...(extra?.vibrate ? { vibrate: extra.vibrate } : {}),
       };
 
       try {

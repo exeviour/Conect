@@ -41,10 +41,11 @@ function formatDuration(totalSeconds: number): string {
 interface CallOverlayProps {
   call: CloudCall;
   myUid: string;
+  onAnswer?: () => void;
   onClose: () => void;
 }
 
-export function CallOverlay({ call, myUid, onClose }: CallOverlayProps) {
+export function CallOverlay({ call, myUid, onAnswer, onClose }: CallOverlayProps) {
   const isCaller = call.callerId === myUid;
   const peerName = isCaller ? call.calleeName : call.callerName;
   const peerAvatar = isCaller ? call.calleeAvatar : call.callerAvatar;
@@ -77,6 +78,16 @@ export function CallOverlay({ call, myUid, onClose }: CallOverlayProps) {
   const latestOfferRef = useRef<SdpPayload | undefined>(call.offer);
   const iceRestartedRef = useRef(false);
   const everConnectedRef = useRef(false);
+  const onCloseRef = useRef(onClose);
+  const onAnswerRef = useRef(onAnswer);
+
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  }, [onClose]);
+
+  useEffect(() => {
+    onAnswerRef.current = onAnswer;
+  }, [onAnswer]);
 
   const attachRemoteMedia = useCallback(() => {
     const stream = remoteStreamRef.current;
@@ -116,8 +127,85 @@ export function CallOverlay({ call, myUid, onClose }: CallOverlayProps) {
     cleanupMedia();
     setStatus('ended');
     await updateCallStatus(call.id, targetStatus);
-    onClose();
+    onCloseRef.current();
   };
+
+  const isIncomingRinging = !isCaller && !answeredByMe && call.status === 'ringing';
+  const isOutgoingRinging = isCaller && status === 'ringing';
+
+  // Play synthesized ringtone + vibrate for incoming calls, soft ringback for outgoing calls
+  useEffect(() => {
+    if (!isIncomingRinging && !isOutgoingRinging) return;
+
+    let audioCtx: AudioContext | null = null;
+    try {
+      const Ctor =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      if (Ctor) {
+        audioCtx = new Ctor();
+        if (audioCtx.state === 'suspended') {
+          void audioCtx.resume().catch(() => {});
+        }
+      }
+    } catch {
+      audioCtx = null;
+    }
+
+    const playBurst = () => {
+      if (isIncomingRinging && typeof navigator !== 'undefined' && 'vibrate' in navigator) {
+        try {
+          navigator.vibrate([400, 200, 400]);
+        } catch {
+          // Ignore vibration permission errors
+        }
+      }
+      if (!audioCtx || audioCtx.state === 'closed') return;
+      try {
+        if (audioCtx.state === 'suspended') {
+          void audioCtx.resume().catch(() => {});
+        }
+        const now = audioCtx.currentTime;
+        const duration = isIncomingRinging ? 0.9 : 0.7;
+        const gain = audioCtx.createGain();
+        gain.gain.setValueAtTime(0.0001, now);
+        gain.gain.exponentialRampToValueAtTime(isIncomingRinging ? 0.08 : 0.03, now + 0.04);
+        gain.gain.setValueAtTime(isIncomingRinging ? 0.08 : 0.03, now + duration - 0.05);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+        gain.connect(audioCtx.destination);
+
+        const freqs = isIncomingRinging ? [440, 480] : [425];
+        freqs.forEach((f) => {
+          if (!audioCtx) return;
+          const osc = audioCtx.createOscillator();
+          osc.type = 'sine';
+          osc.frequency.value = f;
+          osc.connect(gain);
+          osc.start(now);
+          osc.stop(now + duration);
+        });
+      } catch {
+        // Ignore audio autoplay blocks until user interacts
+      }
+    };
+
+    playBurst();
+    const interval = window.setInterval(playBurst, isIncomingRinging ? 2600 : 3200);
+
+    return () => {
+      window.clearInterval(interval);
+      if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
+        try {
+          navigator.vibrate(0);
+        } catch {
+          // Ignore
+        }
+      }
+      if (audioCtx && audioCtx.state !== 'closed') {
+        void audioCtx.close().catch(() => {});
+      }
+    };
+  }, [isIncomingRinging, isOutgoingRinging]);
 
   // Start counting duration only once the call is truly connected
   useEffect(() => {
@@ -287,7 +375,7 @@ export function CallOverlay({ call, myUid, onClose }: CallOverlayProps) {
         exitBrowserFullscreen();
         cleanupMedia();
         setStatus('ended');
-        onClose();
+        onCloseRef.current();
         return;
       }
       if (isCaller && latest.answer && !remoteDescSetRef.current && pcRef.current) {
@@ -330,7 +418,6 @@ export function CallOverlay({ call, myUid, onClose }: CallOverlayProps) {
     flushCandidates,
     isCaller,
     myUid,
-    onClose,
   ]);
 
   useEffect(() => {
@@ -342,6 +429,8 @@ export function CallOverlay({ call, myUid, onClose }: CallOverlayProps) {
 
   const handleAnswer = async () => {
     answeredByMeRef.current = true;
+    // Lock App's activeCallId to this call BEFORE Firestore changes status from 'ringing' -> 'answered'
+    onAnswerRef.current?.();
     setAnsweredByMe(true);
     setStatus('connecting');
     try {
@@ -404,7 +493,6 @@ export function CallOverlay({ call, myUid, onClose }: CallOverlayProps) {
     }
   };
 
-  const isIncomingRinging = !isCaller && !answeredByMe && call.status === 'ringing';
   const showImmersiveVideo = call.video && status === 'connected' && hasRemoteVideo;
   const hideChrome = showImmersiveVideo && controlsHidden;
 

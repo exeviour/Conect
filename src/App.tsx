@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { onAuthStateChanged, type User } from 'firebase/auth';
 import {
   Bell,
@@ -426,13 +426,25 @@ export default function App() {
     });
   }, [friendships, uid, profilesMap, showSystemNotification]);
 
-  // Notify on new incoming calls (skip initial snapshot)
+  // Notify on new incoming calls (also catch fresh calls created right as the app opens)
   useEffect(() => {
     if (!uid) return;
     const ringing = calls.filter((c) => c.calleeId === uid && c.status === 'ringing');
     if (!callInitRef.current) {
-      ringing.forEach((c) => seenCallIdsRef.current.add(c.id));
       callInitRef.current = true;
+      const now = Date.now();
+      ringing.forEach((c) => {
+        seenCallIdsRef.current.add(c.id);
+        if (now - c.createdAtMs < 90_000) {
+          const callerName = profilesMap[c.callerId]?.displayName || c.callerName || 'Incoming call';
+          void showSystemNotification(
+            c.video ? 'Incoming video call' : 'Incoming audio call',
+            `${callerName} is calling you on Conect`,
+            `call-${c.id}`,
+            { requireInteraction: true, vibrate: [400, 200, 400, 200, 400] }
+          );
+        }
+      });
       return;
     }
     ringing.forEach((c) => {
@@ -442,11 +454,20 @@ export default function App() {
         void showSystemNotification(
           c.video ? 'Incoming video call' : 'Incoming audio call',
           `${callerName} is calling you on Conect`,
-          `call-${c.id}`
+          `call-${c.id}`,
+          { requireInteraction: true, vibrate: [400, 200, 400, 200, 400] }
         );
       }
     });
   }, [calls, uid, profilesMap, showSystemNotification]);
+
+  const handleCloseCall = useCallback(() => {
+    setActiveCallId(null);
+  }, []);
+
+  const handleAnswerCall = useCallback((callId: string) => {
+    setActiveCallId(callId);
+  }, []);
 
   if (!authReady || (fbUser && !me)) {
     return (
@@ -902,7 +923,8 @@ export default function App() {
         <CallOverlay
           call={activeCall}
           myUid={me.uid}
-          onClose={() => setActiveCallId(null)}
+          onAnswer={() => handleAnswerCall(activeCall.id)}
+          onClose={handleCloseCall}
         />
       )}
 
