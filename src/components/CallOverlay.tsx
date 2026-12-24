@@ -1,6 +1,15 @@
-import { useEffect, useRef, useState } from 'react';
-import { Mic, MicOff, Phone, PhoneOff, Video, VideoOff } from 'lucide-react';
-import type { CloudCall } from '../types';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  Maximize2,
+  Mic,
+  MicOff,
+  Minimize2,
+  Phone,
+  PhoneOff,
+  Video,
+  VideoOff,
+} from 'lucide-react';
+import type { CloudCall, SdpPayload } from '../types';
 import {
   answerCallSession,
   attachCallOffer,
@@ -15,8 +24,19 @@ const RTC_CONFIG: RTCConfiguration = {
   iceServers: [
     { urls: 'stun:stun.l.google.com:19302' },
     { urls: 'stun:stun1.l.google.com:19302' },
+    { urls: 'stun:stun2.l.google.com:19302' },
+    { urls: 'stun:stun.cloudflare.com:3478' },
   ],
+  iceCandidatePoolSize: 4,
 };
+
+function formatDuration(totalSeconds: number): string {
+  const hrs = Math.floor(totalSeconds / 3600);
+  const mins = Math.floor((totalSeconds % 3600) / 60);
+  const secs = totalSeconds % 60;
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return hrs > 0 ? `${hrs}:${pad(mins)}:${pad(secs)}` : `${pad(mins)}:${pad(secs)}`;
+}
 
 interface CallOverlayProps {
   call: CloudCall;
@@ -32,11 +52,17 @@ export function CallOverlay({ call, myUid, onClose }: CallOverlayProps) {
   const [status, setStatus] = useState<'ringing' | 'connecting' | 'connected' | 'ended'>(
     call.status === 'answered' ? 'connecting' : 'ringing'
   );
+  const [elapsedSec, setElapsedSec] = useState(0);
   const [micMuted, setMicMuted] = useState(false);
   const [camOff, setCamOff] = useState(!call.video);
   const [errMsg, setErrMsg] = useState('');
   const [answeredByMe, setAnsweredByMe] = useState(false);
+  const [controlsHidden, setControlsHidden] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [hasRemoteVideo, setHasRemoteVideo] = useState(false);
+  const [videoFit, setVideoFit] = useState<'cover' | 'contain'>('cover');
 
+  const containerRef = useRef<HTMLDivElement>(null);
   const pcRef = useRef<RTCPeerConnection | null>(null);
   const localStreamRef = useRef<MediaStream | null>(null);
   const remoteStreamRef = useRef<MediaStream | null>(null);
@@ -47,75 +73,71 @@ export function CallOverlay({ call, myUid, onClose }: CallOverlayProps) {
   const queuedCandidatesRef = useRef<RTCIceCandidateInit[]>([]);
   const startedRef = useRef(false);
   const closedRef = useRef(false);
+  const answeredByMeRef = useRef(false);
+  const latestOfferRef = useRef<SdpPayload | undefined>(call.offer);
+  const iceRestartedRef = useRef(false);
+  const everConnectedRef = useRef(false);
 
-  const cleanupMedia = () => {
+  const attachRemoteMedia = useCallback(() => {
+    const stream = remoteStreamRef.current;
+    if (!stream) return;
+    if (call.video) {
+      const videoEl = remoteVideoRef.current;
+      if (videoEl) {
+        if (videoEl.srcObject !== stream) videoEl.srcObject = stream;
+        void videoEl.play().catch(() => {});
+      }
+    } else {
+      const audioEl = remoteAudioRef.current;
+      if (audioEl) {
+        if (audioEl.srcObject !== stream) audioEl.srcObject = stream;
+        void audioEl.play().catch(() => {});
+      }
+    }
+  }, [call.video]);
+
+  const cleanupMedia = useCallback(() => {
     localStreamRef.current?.getTracks().forEach((t) => t.stop());
     localStreamRef.current = null;
     pcRef.current?.close();
     pcRef.current = null;
-  };
+  }, []);
+
+  const exitBrowserFullscreen = useCallback(() => {
+    if (typeof document !== 'undefined' && document.fullscreenElement) {
+      void document.exitFullscreen().catch(() => {});
+    }
+  }, []);
 
   const finishCall = async (targetStatus: 'ended' | 'declined' = 'ended') => {
     if (closedRef.current) return;
     closedRef.current = true;
+    exitBrowserFullscreen();
     cleanupMedia();
     setStatus('ended');
     await updateCallStatus(call.id, targetStatus);
     onClose();
   };
 
-  const ensurePeerConnection = async (): Promise<RTCPeerConnection> => {
-    if (pcRef.current) return pcRef.current;
+  // Start counting duration only once the call is truly connected
+  useEffect(() => {
+    if (status !== 'connected') return;
+    const timer = window.setInterval(() => {
+      setElapsedSec((prev) => prev + 1);
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [status]);
 
-    const pc = new RTCPeerConnection(RTC_CONFIG);
-    pcRef.current = pc;
-
-    const remoteStream = new MediaStream();
-    remoteStreamRef.current = remoteStream;
-    if (remoteVideoRef.current) remoteVideoRef.current.srcObject = remoteStream;
-    if (remoteAudioRef.current) remoteAudioRef.current.srcObject = remoteStream;
-
-    pc.ontrack = (event) => {
-      event.streams[0]?.getTracks().forEach((track) => {
-        remoteStream.addTrack(track);
-      });
-      if (remoteVideoRef.current) remoteVideoRef.current.srcObject = remoteStream;
-      if (remoteAudioRef.current) remoteAudioRef.current.srcObject = remoteStream;
-      setStatus('connected');
+  // Keep native fullscreen state in sync with browser UI / Back button
+  useEffect(() => {
+    const onFsChange = () => {
+      setIsFullscreen(Boolean(document.fullscreenElement));
     };
+    document.addEventListener('fullscreenchange', onFsChange);
+    return () => document.removeEventListener('fullscreenchange', onFsChange);
+  }, []);
 
-    pc.onicecandidate = (event) => {
-      if (event.candidate) {
-        void sendIceCandidate(call.id, myUid, event.candidate.toJSON());
-      }
-    };
-
-    pc.onconnectionstatechange = () => {
-      if (pc.connectionState === 'connected') {
-        setStatus('connected');
-      } else if (pc.connectionState === 'failed') {
-        setErrMsg('Connection failed. Mobile networks may need a TURN relay server.');
-      }
-    };
-
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        audio: true,
-        video: call.video ? { facingMode: 'user' } : false,
-      });
-      localStreamRef.current = stream;
-      if (localVideoRef.current) {
-        localVideoRef.current.srcObject = stream;
-      }
-      stream.getTracks().forEach((track) => pc.addTrack(track, stream));
-    } catch {
-      setErrMsg('Allow microphone/camera access in your browser to complete the call.');
-    }
-
-    return pc;
-  };
-
-  const flushCandidates = async (pc: RTCPeerConnection) => {
+  const flushCandidates = useCallback(async (pc: RTCPeerConnection) => {
     while (queuedCandidatesRef.current.length > 0) {
       const c = queuedCandidatesRef.current.shift();
       if (c) {
@@ -126,7 +148,113 @@ export function CallOverlay({ call, myUid, onClose }: CallOverlayProps) {
         }
       }
     }
-  };
+  }, []);
+
+  const markConnectionState = useCallback(
+    (pc: RTCPeerConnection, state: string) => {
+      if (closedRef.current) return;
+      if (state === 'connected' || state === 'completed') {
+        everConnectedRef.current = true;
+        setStatus('connected');
+        setErrMsg('');
+        attachRemoteMedia();
+      } else if (state === 'disconnected') {
+        if (everConnectedRef.current) {
+          setErrMsg('Reconnecting...');
+        }
+      } else if (state === 'failed') {
+        if (!iceRestartedRef.current && typeof pc.restartIce === 'function') {
+          iceRestartedRef.current = true;
+          setErrMsg('Reconnecting...');
+          try {
+            pc.restartIce();
+            return;
+          } catch {
+            // Fall through to error message
+          }
+        }
+        if (!everConnectedRef.current) {
+          setStatus('connecting');
+        }
+        setErrMsg('Connection failed. Mobile networks may need a TURN relay server.');
+      }
+    },
+    [attachRemoteMedia]
+  );
+
+  const ensurePeerConnection = useCallback(async (): Promise<RTCPeerConnection> => {
+    if (pcRef.current) return pcRef.current;
+
+    const pc = new RTCPeerConnection(RTC_CONFIG);
+    pcRef.current = pc;
+
+    const remoteStream = new MediaStream();
+    remoteStreamRef.current = remoteStream;
+    attachRemoteMedia();
+
+    pc.ontrack = (event) => {
+      const incomingTracks =
+        event.streams[0]?.getTracks() ?? (event.track ? [event.track] : []);
+      incomingTracks.forEach((track) => {
+        if (!remoteStream.getTracks().some((t) => t.id === track.id)) {
+          remoteStream.addTrack(track);
+        }
+        if (track.kind === 'video') {
+          setHasRemoteVideo(true);
+          track.onunmute = () => setHasRemoteVideo(true);
+          track.onended = () => setHasRemoteVideo(false);
+        }
+      });
+      attachRemoteMedia();
+    };
+
+    pc.onicecandidate = (event) => {
+      if (event.candidate) {
+        void sendIceCandidate(call.id, myUid, event.candidate.toJSON());
+      }
+    };
+
+    pc.onconnectionstatechange = () => {
+      markConnectionState(pc, pc.connectionState);
+    };
+
+    pc.oniceconnectionstatechange = () => {
+      markConnectionState(pc, pc.iceConnectionState);
+    };
+
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: true,
+        video: call.video ? { facingMode: 'user' } : false,
+      });
+      localStreamRef.current = stream;
+      if (localVideoRef.current) {
+        localVideoRef.current.srcObject = stream;
+        void localVideoRef.current.play().catch(() => {});
+      }
+      stream.getTracks().forEach((track) => pc.addTrack(track, stream));
+    } catch {
+      setErrMsg('Allow microphone/camera access in your browser to complete the call.');
+    }
+
+    return pc;
+  }, [attachRemoteMedia, call.id, call.video, markConnectionState, myUid]);
+
+  const completeAnswerWithOffer = useCallback(
+    async (pc: RTCPeerConnection, offer: SdpPayload) => {
+      if (remoteDescSetRef.current || closedRef.current) return;
+      remoteDescSetRef.current = true;
+      await pc.setRemoteDescription(new RTCSessionDescription(offer));
+      await flushCandidates(pc);
+      const answer = await pc.createAnswer();
+      await pc.setLocalDescription(answer);
+      if (answer.sdp) {
+        await answerCallSession(call.id, { type: 'answer', sdp: answer.sdp });
+      }
+      setErrMsg('');
+    },
+    [call.id, flushCandidates]
+  );
 
   // Start outgoing call offer immediately if caller
   useEffect(() => {
@@ -145,18 +273,18 @@ export function CallOverlay({ call, myUid, onClose }: CallOverlayProps) {
         setErrMsg('Could not start call.');
       }
     })();
-
-    return () => {
-      cleanupMedia();
-    };
-  }, [call.id, isCaller]);
+  }, [call.id, ensurePeerConnection, isCaller]);
 
   // Subscribe to call status & SDP signaling
   useEffect(() => {
     const unsubCall = subscribeCallDoc(call.id, (latest) => {
       if (!latest || closedRef.current) return;
+      if (latest.offer) {
+        latestOfferRef.current = latest.offer;
+      }
       if (latest.status === 'declined' || latest.status === 'ended') {
         closedRef.current = true;
+        exitBrowserFullscreen();
         cleanupMedia();
         setStatus('ended');
         onClose();
@@ -164,13 +292,20 @@ export function CallOverlay({ call, myUid, onClose }: CallOverlayProps) {
       }
       if (isCaller && latest.answer && !remoteDescSetRef.current && pcRef.current) {
         remoteDescSetRef.current = true;
-        setStatus('connecting');
+        setStatus((prev) => (prev === 'connected' ? prev : 'connecting'));
         pcRef.current
           .setRemoteDescription(new RTCSessionDescription(latest.answer))
           .then(() => {
             if (pcRef.current) void flushCandidates(pcRef.current);
           })
           .catch(() => {});
+      }
+      // If callee tapped Answer slightly before the offer arrived, finish answering now
+      if (!isCaller && answeredByMeRef.current && latest.offer && !remoteDescSetRef.current && pcRef.current) {
+        void completeAnswerWithOffer(pcRef.current, latest.offer).catch(() => {
+          remoteDescSetRef.current = false;
+          setErrMsg('Could not answer call.');
+        });
       }
     });
 
@@ -187,32 +322,38 @@ export function CallOverlay({ call, myUid, onClose }: CallOverlayProps) {
       unsubCall();
       unsubCand();
     };
-  }, [call.id, isCaller, myUid, onClose]);
+  }, [
+    call.id,
+    cleanupMedia,
+    completeAnswerWithOffer,
+    exitBrowserFullscreen,
+    flushCandidates,
+    isCaller,
+    myUid,
+    onClose,
+  ]);
 
   useEffect(() => {
     return () => {
+      exitBrowserFullscreen();
       cleanupMedia();
     };
-  }, []);
+  }, [cleanupMedia, exitBrowserFullscreen]);
 
   const handleAnswer = async () => {
+    answeredByMeRef.current = true;
     setAnsweredByMe(true);
     setStatus('connecting');
     try {
       const pc = await ensurePeerConnection();
-      if (!call.offer) {
+      const offer = latestOfferRef.current || call.offer;
+      if (!offer) {
         setErrMsg('Waiting for caller signal...');
         return;
       }
-      await pc.setRemoteDescription(new RTCSessionDescription(call.offer));
-      remoteDescSetRef.current = true;
-      await flushCandidates(pc);
-      const answer = await pc.createAnswer();
-      await pc.setLocalDescription(answer);
-      if (answer.sdp) {
-        await answerCallSession(call.id, { type: 'answer', sdp: answer.sdp });
-      }
+      await completeAnswerWithOffer(pc, offer);
     } catch {
+      remoteDescSetRef.current = false;
       setErrMsg('Could not answer call.');
     }
   };
@@ -234,11 +375,56 @@ export function CallOverlay({ call, myUid, onClose }: CallOverlayProps) {
     });
   };
 
+  const toggleFullscreen = () => {
+    const el = containerRef.current;
+    if (!el) return;
+    if (document.fullscreenElement) {
+      void document.exitFullscreen().catch(() => {});
+      setControlsHidden(false);
+    } else if (typeof el.requestFullscreen === 'function') {
+      void el
+        .requestFullscreen()
+        .then(() => {
+          setIsFullscreen(true);
+          setControlsHidden(true);
+        })
+        .catch(() => {
+          setControlsHidden((prev) => !prev);
+        });
+    } else {
+      // iOS Safari fallback: toggle immersive full-bleed mode with hidden controls
+      setControlsHidden((prev) => !prev);
+    }
+  };
+
+  const handleSurfaceTap = () => {
+    attachRemoteMedia();
+    if (call.video && status === 'connected') {
+      setControlsHidden((prev) => !prev);
+    }
+  };
+
   const isIncomingRinging = !isCaller && !answeredByMe && call.status === 'ringing';
+  const showImmersiveVideo = call.video && status === 'connected' && hasRemoteVideo;
+  const hideChrome = showImmersiveVideo && controlsHidden;
+
+  const statusLabel = isIncomingRinging
+    ? `Incoming ${call.video ? 'video' : 'audio'} call...`
+    : status === 'ringing'
+      ? 'Calling...'
+      : status === 'connecting'
+        ? 'Connecting...'
+        : status === 'connected'
+          ? formatDuration(elapsedSec)
+          : 'Call ended';
 
   return (
-    <div className="fixed inset-0 z-[70] bg-black flex flex-col justify-between p-6 text-white">
-      <audio ref={remoteAudioRef} autoPlay playsInline className="hidden" />
+    <div
+      ref={containerRef}
+      onClick={handleSurfaceTap}
+      className="fixed inset-0 z-[70] h-dvh bg-black flex flex-col justify-between text-white overflow-hidden select-none"
+    >
+      {!call.video && <audio ref={remoteAudioRef} autoPlay playsInline className="hidden" />}
 
       {call.video && (
         <>
@@ -246,34 +432,63 @@ export function CallOverlay({ call, myUid, onClose }: CallOverlayProps) {
             ref={remoteVideoRef}
             autoPlay
             playsInline
-            className="absolute inset-0 w-full h-full object-cover bg-black"
+            onClick={(e) => {
+              e.stopPropagation();
+              handleSurfaceTap();
+            }}
+            className={`absolute inset-0 w-full h-full bg-black ${
+              videoFit === 'contain' ? 'object-contain' : 'object-cover'
+            }`}
           />
+
           <video
             ref={localVideoRef}
             autoPlay
             muted
             playsInline
-            className="absolute top-16 right-4 w-28 h-40 rounded-2xl object-cover bg-[#202124] border border-white/25 z-10"
+            onClick={(e) => {
+              e.stopPropagation();
+              setVideoFit((prev) => (prev === 'cover' ? 'contain' : 'cover'));
+            }}
+            className={`absolute top-[max(1rem,env(safe-area-inset-top))] right-4 rounded-2xl object-cover -scale-x-100 bg-[#202124] border border-white/25 z-20 transition-all duration-200 shadow-lg ${
+              hideChrome ? 'w-20 h-28 opacity-75' : 'w-24 h-36 sm:w-28 sm:h-40'
+            }`}
           />
-          <div className="absolute inset-0 bg-gradient-to-b from-black/70 via-transparent to-black/80 pointer-events-none" />
+
+          {!hideChrome && (
+            <div className="absolute inset-0 bg-gradient-to-b from-black/65 via-transparent to-black/75 pointer-events-none z-10" />
+          )}
         </>
       )}
 
-      <div className="relative z-10 flex flex-col items-center text-center pt-10 space-y-3">
-        {(!call.video || status !== 'connected') && (
-          <Avatar name={peerName} src={peerAvatar} size="xl" />
-        )}
-        <h2 className="text-2xl font-bold">{peerName}</h2>
-        <p className="text-sm text-white/80">
-          {isIncomingRinging
-            ? `Incoming ${call.video ? 'video' : 'audio'} call...`
-            : status === 'ringing'
-              ? 'Calling...'
-              : status === 'connecting'
-                ? 'Connecting...'
-                : status === 'connected'
-                  ? 'Connected'
-                  : 'Call ended'}
+      {/* Header / Status & Timer */}
+      <div
+        className={`relative z-20 transition-opacity duration-200 ${
+          hideChrome && !errMsg ? 'opacity-0 pointer-events-none' : 'opacity-100'
+        } ${
+          showImmersiveVideo
+            ? 'flex flex-col items-start text-left pl-4 pr-32 pt-[max(1rem,env(safe-area-inset-top))] space-y-1'
+            : 'flex flex-col items-center text-center px-6 pt-[max(3.5rem,env(safe-area-inset-top))] space-y-3'
+        }`}
+      >
+        {!showImmersiveVideo && <Avatar name={peerName} src={peerAvatar} size="xl" />}
+        <h2
+          className={
+            showImmersiveVideo
+              ? 'text-lg font-bold drop-shadow'
+              : 'text-2xl font-bold'
+          }
+        >
+          {peerName}
+        </h2>
+        <p
+          className={`text-sm tabular-nums ${
+            status === 'connected'
+              ? 'text-white font-semibold'
+              : 'text-white/80'
+          } ${showImmersiveVideo ? 'drop-shadow' : ''}`}
+        >
+          {statusLabel}
         </p>
         {errMsg && (
           <p className="text-xs text-[#ffe9a0] bg-[#4a3f10]/90 rounded-lg px-3 py-1.5 max-w-xs">
@@ -282,7 +497,22 @@ export function CallOverlay({ call, myUid, onClose }: CallOverlayProps) {
         )}
       </div>
 
-      <div className="relative z-10 flex items-center justify-center gap-5 pb-6">
+      {/* Tap hint when connected video is showing */}
+      {showImmersiveVideo && !hideChrome && !errMsg && (
+        <div className="relative z-20 flex justify-center pointer-events-none">
+          <span className="text-[11px] text-white/70 bg-black/35 rounded-full px-3 py-1">
+            Tap video for full screen
+          </span>
+        </div>
+      )}
+
+      {/* Controls */}
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className={`relative z-20 flex items-center justify-center gap-4 px-6 pb-[max(2rem,env(safe-area-inset-bottom))] transition-opacity duration-200 ${
+          hideChrome ? 'opacity-0 pointer-events-none' : 'opacity-100'
+        }`}
+      >
         {isIncomingRinging ? (
           <>
             <button
@@ -325,6 +555,21 @@ export function CallOverlay({ call, myUid, onClose }: CallOverlayProps) {
                 }`}
               >
                 {camOff ? <VideoOff className="w-6 h-6" /> : <Video className="w-6 h-6" />}
+              </button>
+            )}
+
+            {call.video && (
+              <button
+                type="button"
+                onClick={toggleFullscreen}
+                aria-label={isFullscreen || controlsHidden ? 'Exit full screen' : 'Full screen'}
+                className="w-13 h-13 rounded-full bg-white/20 text-white hover:bg-white/30 flex items-center justify-center cursor-pointer transition-colors"
+              >
+                {isFullscreen || controlsHidden ? (
+                  <Minimize2 className="w-5 h-5" />
+                ) : (
+                  <Maximize2 className="w-5 h-5" />
+                )}
               </button>
             )}
 
