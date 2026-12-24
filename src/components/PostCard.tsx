@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { Bookmark, MessageCircle, Share2, ThumbsUp, Trash2 } from 'lucide-react';
-import type { CloudComment, CloudPost, MediaEntry, PublicProfile } from '../types';
+import { Bookmark, MessageCircle, Play, Share2, ThumbsUp, Trash2 } from 'lucide-react';
+import type { CloudComment, CloudPost, MediaEntry, MediaRect, PublicProfile } from '../types';
 import {
   addPostComment,
   deleteCloudPost,
@@ -20,35 +20,41 @@ interface PostCardProps {
   authorProfile?: PublicProfile;
   isSaved: boolean;
   onOpenUser: (uid: string) => void;
+  onOpenMedia?: (post: CloudPost, mediaIndex: number, originRect?: MediaRect) => void;
 }
 
-function MediaElement({ item, onOpen }: { item: MediaEntry; onOpen: () => void }) {
+function MediaElement({ item, onOpen }: { item: MediaEntry; onOpen: (rect?: MediaRect) => void }) {
+  const sendRect = (el: HTMLElement) => {
+    const r = el.getBoundingClientRect();
+    onOpen({ top: r.top, left: r.left, width: r.width, height: r.height });
+  };
   if (item.type === 'video') {
     return (
-      <div
-        onClick={onOpen}
-        role="button"
-        tabIndex={0}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter' || e.key === ' ') onOpen();
-        }}
-        aria-label="View video"
-        className="w-full block bg-black cursor-pointer"
+      <button
+        type="button"
+        onClick={(e) => sendRect(e.currentTarget)}
+        aria-label="Play video full screen"
+        className="relative w-full block p-0 border-0 bg-black cursor-pointer overflow-hidden"
       >
         <video
           src={`${item.url}#t=0.1`}
-          controls
+          muted
           playsInline
           preload="metadata"
-          className="w-full max-h-[600px] object-cover bg-black block"
+          className="w-full max-h-[600px] object-cover bg-black block pointer-events-none"
         />
-      </div>
+        <span className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/15">
+          <span className="w-14 h-14 rounded-full bg-black/60 backdrop-blur-sm border border-white/25 flex items-center justify-center text-white shadow-lg">
+            <Play className="w-7 h-7 fill-white ml-0.5" />
+          </span>
+        </span>
+      </button>
     );
   }
   return (
     <button
       type="button"
-      onClick={onOpen}
+      onClick={(e) => sendRect(e.currentTarget)}
       aria-label="View photo"
       className="w-full block p-0 border-0 bg-black cursor-pointer"
     >
@@ -62,13 +68,20 @@ function MediaElement({ item, onOpen }: { item: MediaEntry; onOpen: () => void }
   );
 }
 
-export function PostCard({ post, me, authorProfile, isSaved, onOpenUser }: PostCardProps) {
+export function PostCard({
+  post,
+  me,
+  authorProfile,
+  isSaved,
+  onOpenUser,
+  onOpenMedia,
+}: PostCardProps) {
   const [commentsOpen, setCommentsOpen] = useState(false);
   const [comments, setComments] = useState<CloudComment[]>([]);
   const [commentText, setCommentText] = useState('');
   const [feedback, setFeedback] = useState('');
   const [slideIdx, setSlideIdx] = useState(0);
-  const [viewerIndex, setViewerIndex] = useState<number | null>(null);
+  const [viewerState, setViewerState] = useState<{ index: number; rect?: MediaRect } | null>(null);
   const [expanded, setExpanded] = useState(false);
   const [canExpand, setCanExpand] = useState(false);
   const [liked, setLiked] = useState(false);
@@ -251,7 +264,13 @@ export function PostCard({ post, me, authorProfile, isSaved, onOpenUser }: PostC
           >
             {post.media.map((item, i) => (
               <div key={`${item.url.slice(0, 24)}-${i}`} className="flex-none w-full snap-start">
-                <MediaElement item={item} onOpen={() => setViewerIndex(i)} />
+                <MediaElement
+                  item={item}
+                  onOpen={(rect) => {
+                    if (onOpenMedia) onOpenMedia(post, i, rect);
+                    else setViewerState({ index: i, rect });
+                  }}
+                />
               </div>
             ))}
           </div>
@@ -261,7 +280,13 @@ export function PostCard({ post, me, authorProfile, isSaved, onOpenUser }: PostC
         </div>
       ) : post.media.length === 1 ? (
         <div className="mt-3">
-          <MediaElement item={post.media[0]} onOpen={() => setViewerIndex(0)} />
+          <MediaElement
+            item={post.media[0]}
+            onOpen={(rect) => {
+              if (onOpenMedia) onOpenMedia(post, 0, rect);
+              else setViewerState({ index: 0, rect });
+            }}
+          />
         </div>
       ) : null}
 
@@ -357,17 +382,16 @@ export function PostCard({ post, me, authorProfile, isSaved, onOpenUser }: PostC
         </div>
       )}
 
-      {viewerIndex !== null && (
+      {viewerState !== null && (
         <MediaViewer
-          post={post}
-          initialIndex={viewerIndex}
+          posts={[post]}
+          initialPostIndex={0}
+          initialIndex={viewerState.index}
+          originRect={viewerState.rect}
           me={me}
-          authorProfile={authorProfile}
-          isLiked={liked}
-          isSaved={isSaved}
-          onToggleLike={() => void handleLike()}
-          onToggleSave={() => void handleFav()}
-          onClose={() => setViewerIndex(null)}
+          profilesMap={authorProfile ? { [post.authorId]: authorProfile } : {}}
+          savedPostIds={isSaved ? new Set([post.id]) : new Set()}
+          onClose={() => setViewerState(null)}
           onOpenUser={onOpenUser}
         />
       )}

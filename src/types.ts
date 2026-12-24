@@ -4,6 +4,13 @@ export interface MediaEntry {
   name: string;
 }
 
+export interface MediaRect {
+  top: number;
+  left: number;
+  width: number;
+  height: number;
+}
+
 export type PostKind = 'post' | 'story' | 'highlight' | 'reel';
 
 export interface CloudPost {

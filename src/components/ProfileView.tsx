@@ -19,6 +19,7 @@ import {
 import type {
   CloudPost,
   Friendship,
+  MediaRect,
   PrivateUserInfo,
   ProfileTab,
   PublicProfile,
@@ -55,6 +56,12 @@ interface ProfileViewProps {
   onStartCall: (peer: PublicProfile, video: boolean) => void;
   onFindFriends: () => void;
   onViewStories: (items: CloudPost[], index: number) => void;
+  onOpenMedia: (
+    posts: CloudPost[],
+    postIndex: number,
+    mediaIndex: number,
+    originRect?: MediaRect
+  ) => void;
 }
 
 interface EditFieldDef {
@@ -146,6 +153,7 @@ export function ProfileView({
   onStartCall,
   onFindFriends,
   onViewStories,
+  onOpenMedia,
 }: ProfileViewProps) {
   const isMe = targetProfile.uid === me.uid;
   const [tab, setTab] = useState<ProfileTab>('All');
@@ -711,16 +719,23 @@ export function ProfileView({
       ) : tab !== 'All' ? (
         filteredPosts.length ? (
           <div className="space-y-2.5 sm:space-y-3.5">
-            {filteredPosts.map((p) => (
-              <PostCard
-                key={p.id}
-                post={p}
-                me={me}
-                authorProfile={profilesMap[p.authorId]}
-                isSaved={savedPostIds.has(p.id)}
-                onOpenUser={onOpenUser}
-              />
-            ))}
+            {filteredPosts.map((p) => {
+              const mediaList = filteredPosts.filter((x) => x.media.length > 0);
+              return (
+                <PostCard
+                  key={p.id}
+                  post={p}
+                  me={me}
+                  authorProfile={profilesMap[p.authorId]}
+                  isSaved={savedPostIds.has(p.id)}
+                  onOpenUser={onOpenUser}
+                  onOpenMedia={(clickedPost, mediaIdx, originRect) => {
+                    const idx = mediaList.findIndex((x) => x.id === clickedPost.id);
+                    if (idx >= 0) onOpenMedia(mediaList, idx, mediaIdx, originRect);
+                  }}
+                />
+              );
+            })}
           </div>
         ) : (
           <div className="bg-[var(--c-surface)] rounded-none sm:rounded-2xl p-6 text-center text-sm text-[var(--c-text-dim)] border-y border-x-0 sm:border-x border-[var(--c-line)]/80">
@@ -863,16 +878,23 @@ export function ProfileView({
                 No posts yet.
               </div>
             ) : (
-              userPosts.map((p) => (
-                <PostCard
-                  key={p.id}
-                  post={p}
-                  me={me}
-                  authorProfile={profilesMap[p.authorId]}
-                  isSaved={savedPostIds.has(p.id)}
-                  onOpenUser={onOpenUser}
-                />
-              ))
+              userPosts.map((p) => {
+                const mediaList = userPosts.filter((x) => x.media.length > 0);
+                return (
+                  <PostCard
+                    key={p.id}
+                    post={p}
+                    me={me}
+                    authorProfile={profilesMap[p.authorId]}
+                    isSaved={savedPostIds.has(p.id)}
+                    onOpenUser={onOpenUser}
+                    onOpenMedia={(clickedPost, mediaIdx, originRect) => {
+                      const idx = mediaList.findIndex((x) => x.id === clickedPost.id);
+                      if (idx >= 0) onOpenMedia(mediaList, idx, mediaIdx, originRect);
+                    }}
+                  />
+                );
+              })
             )}
           </div>
         </div>

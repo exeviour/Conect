@@ -1,6 +1,6 @@
 import React, { useRef, useState } from 'react';
 import { Loader2, Plus } from 'lucide-react';
-import type { CloudPost, PublicProfile } from '../types';
+import type { CloudPost, MediaRect, PublicProfile } from '../types';
 import { createCloudPost } from '../services/firestore';
 import { uploadMediaFile } from '../services/media';
 import { getFriendlyError } from '../lib/firebase';
@@ -16,6 +16,12 @@ interface HomeViewProps {
   savedPostIds: Set<string>;
   onOpenUser: (uid: string) => void;
   onViewStories: (items: CloudPost[], index: number) => void;
+  onOpenMedia: (
+    posts: CloudPost[],
+    postIndex: number,
+    mediaIndex: number,
+    originRect?: MediaRect
+  ) => void;
 }
 
 export function HomeView({
@@ -25,6 +31,7 @@ export function HomeView({
   savedPostIds,
   onOpenUser,
   onViewStories,
+  onOpenMedia,
 }: HomeViewProps) {
   const storyInputRef = useRef<HTMLInputElement>(null);
   const [notice, setNotice] = useState('');
@@ -35,6 +42,7 @@ export function HomeView({
     (p) => p.kind === 'story' && p.media.length > 0 && now - p.createdAtMs < 864e5
   );
   const feed = posts.filter((p) => p.kind === 'post' || p.kind === 'reel');
+  const mediaFeed = feed.filter((p) => p.media.length > 0);
 
   const handleStoryPick = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(e.target.files || []);
@@ -172,6 +180,10 @@ export function HomeView({
               authorProfile={profilesMap[post.authorId]}
               isSaved={savedPostIds.has(post.id)}
               onOpenUser={onOpenUser}
+              onOpenMedia={(clickedPost, mediaIdx, originRect) => {
+                const idx = mediaFeed.findIndex((x) => x.id === clickedPost.id);
+                if (idx >= 0) onOpenMedia(mediaFeed, idx, mediaIdx, originRect);
+              }}
             />
           ))}
         </div>

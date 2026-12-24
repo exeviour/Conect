@@ -19,6 +19,7 @@ import type {
   CloudPost,
   Conversation,
   Friendship,
+  MediaRect,
   PublicProfile,
   TabId,
 } from './types';
@@ -45,6 +46,7 @@ import { HomeView } from './components/HomeView';
 import { ChatView } from './components/ChatView';
 import { ReelsView } from './components/ReelsView';
 import { MarketView } from './components/MarketView';
+import { MediaViewer } from './components/MediaViewer';
 import { ProfileView } from './components/ProfileView';
 import { StoryViewer } from './components/StoryViewer';
 import { PWAInstallButton } from './components/PWAInstallButton';
@@ -100,6 +102,12 @@ export default function App() {
   const [storyViewer, setStoryViewer] = useState<{ items: CloudPost[]; index: number } | null>(
     null
   );
+  const [mediaViewer, setMediaViewer] = useState<{
+    posts: CloudPost[];
+    postIndex: number;
+    mediaIndex: number;
+    originRect?: MediaRect;
+  } | null>(null);
   const [activeCallId, setActiveCallId] = useState<string | null>(null);
   const [lastSeenConv, setLastSeenConv] = useState<Record<string, number>>(loadLastSeenMap);
   const [toast, setToast] = useState<ToastAlert | null>(null);
@@ -126,6 +134,12 @@ export default function App() {
     viewUserUid: null as string | null,
     comingSoon: null as { name: string; backTab: TabId } | null,
     storyViewer: null as { items: CloudPost[]; index: number } | null,
+    mediaViewer: null as {
+      posts: CloudPost[];
+      postIndex: number;
+      mediaIndex: number;
+      originRect?: MediaRect;
+    } | null,
   });
   const fromPopStateRef = useRef(false);
 
@@ -142,14 +156,18 @@ export default function App() {
       viewUserUid,
       comingSoon,
       storyViewer,
+      mediaViewer,
     };
-  }, [activeTab, openPeerUid, viewUserUid, comingSoon, storyViewer]);
+  }, [activeTab, openPeerUid, viewUserUid, comingSoon, storyViewer, mediaViewer]);
 
-  // Keep Android/browser Back button navigating cleanly back to Home instead of closing the app
+  // Keep Android/browser Back button navigating cleanly back instead of closing the app
   useEffect(() => {
     const handlePopState = () => {
       const s = navStateRef.current;
-      if (s.storyViewer) {
+      if (s.mediaViewer) {
+        fromPopStateRef.current = true;
+        setMediaViewer(null);
+      } else if (s.storyViewer) {
         fromPopStateRef.current = true;
         setStoryViewer(null);
       } else if (s.comingSoon) {
@@ -174,15 +192,17 @@ export default function App() {
     return () => window.removeEventListener('popstate', handlePopState);
   }, []);
 
-  const navKey = storyViewer
-    ? 'story'
-    : comingSoon
-      ? `soon:${comingSoon.name}`
-      : viewUserUid
-        ? `user:${viewUserUid}`
-        : activeTab === 'chat' && openPeerUid
-          ? `chat:${openPeerUid}`
-          : activeTab;
+  const navKey = mediaViewer
+    ? 'media'
+    : storyViewer
+      ? 'story'
+      : comingSoon
+        ? `soon:${comingSoon.name}`
+        : viewUserUid
+          ? `user:${viewUserUid}`
+          : activeTab === 'chat' && openPeerUid
+            ? `chat:${openPeerUid}`
+            : activeTab;
 
   useEffect(() => {
     if (fromPopStateRef.current) {
@@ -574,6 +594,21 @@ export default function App() {
     setActiveCallId(callId);
   }, []);
 
+  const handleCloseMediaViewer = useCallback(() => {
+    if (window.history.state?.conectNavKey === 'media') {
+      window.history.back();
+    } else {
+      setMediaViewer(null);
+    }
+  }, []);
+
+  const handleOpenMediaViewer = useCallback(
+    (mediaPosts: CloudPost[], postIndex: number, mediaIndex: number, originRect?: MediaRect) => {
+      setMediaViewer({ posts: mediaPosts, postIndex, mediaIndex, originRect });
+    },
+    []
+  );
+
   if (!authReady || (fbUser && !me)) {
     return (
       <div className="min-h-dvh bg-[var(--c-canvas)] text-[var(--c-text)] flex flex-col items-center justify-center gap-3">
@@ -600,6 +635,8 @@ export default function App() {
   };
 
   const handleOpenUser = (targetUid: string) => {
+    setMediaViewer(null);
+    setStoryViewer(null);
     setComingSoon(null);
     if (targetUid === me.uid) {
       setViewUserUid(null);
@@ -904,6 +941,7 @@ export default function App() {
                     setActiveTab('chat');
                   }}
                   onViewStories={(items, index) => setStoryViewer({ items, index })}
+                  onOpenMedia={handleOpenMediaViewer}
                 />
               ) : activeTab === 'home' ? (
                 <HomeView
@@ -913,6 +951,7 @@ export default function App() {
                   savedPostIds={savedPostIds}
                   onOpenUser={handleOpenUser}
                   onViewStories={(items, index) => setStoryViewer({ items, index })}
+                  onOpenMedia={handleOpenMediaViewer}
                 />
               ) : activeTab === 'chat' ? (
                 <ChatView
@@ -960,6 +999,7 @@ export default function App() {
                     setActiveTab('chat');
                   }}
                   onViewStories={(items, index) => setStoryViewer({ items, index })}
+                  onOpenMedia={handleOpenMediaViewer}
                 />
               )}
             </div>
@@ -1026,6 +1066,21 @@ export default function App() {
           meUid={me.uid}
           profilesMap={profilesMap}
           onClose={() => setStoryViewer(null)}
+          onOpenUser={handleOpenUser}
+        />
+      )}
+
+      {/* Full-Screen Swipeable Feed Media Viewer */}
+      {mediaViewer && (
+        <MediaViewer
+          posts={mediaViewer.posts}
+          initialPostIndex={mediaViewer.postIndex}
+          initialIndex={mediaViewer.mediaIndex}
+          originRect={mediaViewer.originRect}
+          me={me}
+          profilesMap={profilesMap}
+          savedPostIds={savedPostIds}
+          onClose={handleCloseMediaViewer}
           onOpenUser={handleOpenUser}
         />
       )}
