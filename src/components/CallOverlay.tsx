@@ -10,6 +10,7 @@ import {
   VideoOff,
 } from 'lucide-react';
 import type { CloudCall, SdpPayload } from '../types';
+import { auth } from '../lib/firebase';
 import {
   answerCallSession,
   attachCallOffer,
@@ -20,15 +21,58 @@ import {
 } from '../services/firestore';
 import { Avatar } from './Avatar';
 
-const RTC_CONFIG: RTCConfiguration = {
+const FALLBACK_RTC_CONFIG: RTCConfiguration = {
   iceServers: [
     { urls: 'stun:stun.l.google.com:19302' },
     { urls: 'stun:stun1.l.google.com:19302' },
-    { urls: 'stun:stun2.l.google.com:19302' },
     { urls: 'stun:stun.cloudflare.com:3478' },
+    { urls: 'stun:openrelay.metered.ca:80' },
+    {
+      urls: 'turn:openrelay.metered.ca:80',
+      username: 'openrelayproject',
+      credential: 'openrelayproject',
+    },
+    {
+      urls: 'turn:openrelay.metered.ca:443',
+      username: 'openrelayproject',
+      credential: 'openrelayproject',
+    },
+    {
+      urls: 'turn:openrelay.metered.ca:443?transport=tcp',
+      username: 'openrelayproject',
+      credential: 'openrelayproject',
+    },
+    {
+      urls: 'turns:openrelay.metered.ca:443?transport=tcp',
+      username: 'openrelayproject',
+      credential: 'openrelayproject',
+    },
   ],
-  iceCandidatePoolSize: 4,
+  iceCandidatePoolSize: 6,
 };
+
+async function fetchRtcConfig(): Promise<RTCConfiguration> {
+  try {
+    const user = auth.currentUser;
+    if (!user) return FALLBACK_RTC_CONFIG;
+    const token = await user.getIdToken();
+    const res = await fetch('/api/turn', {
+      headers: { Authorization: `Bearer ${token}` },
+      signal: AbortSignal.timeout(2500),
+    });
+    if (!res.ok) return FALLBACK_RTC_CONFIG;
+    const data = (await res.json()) as { iceServers?: RTCIceServer[] };
+    if (Array.isArray(data.iceServers) && data.iceServers.length > 0) {
+      return {
+        iceServers: data.iceServers,
+        iceCandidatePoolSize: 6,
+      };
+    }
+  } catch {
+    // Use fallback STUN + Open Relay TURN config
+  }
+  return FALLBACK_RTC_CONFIG;
+}
 
 function formatDuration(totalSeconds: number): string {
   const hrs = Math.floor(totalSeconds / 3600);
@@ -65,6 +109,7 @@ export function CallOverlay({ call, myUid, onAnswer, onClose }: CallOverlayProps
 
   const containerRef = useRef<HTMLDivElement>(null);
   const pcRef = useRef<RTCPeerConnection | null>(null);
+  const pcInitPromiseRef = useRef<Promise<RTCPeerConnection> | null>(null);
   const localStreamRef = useRef<MediaStream | null>(null);
   const remoteStreamRef = useRef<MediaStream | null>(null);
   const localVideoRef = useRef<HTMLVideoElement>(null);
@@ -76,7 +121,6 @@ export function CallOverlay({ call, myUid, onAnswer, onClose }: CallOverlayProps
   const closedRef = useRef(false);
   const answeredByMeRef = useRef(false);
   const latestOfferRef = useRef<SdpPayload | undefined>(call.offer);
-  const iceRestartedRef = useRef(false);
   const everConnectedRef = useRef(false);
   const onCloseRef = useRef(onClose);
   const onAnswerRef = useRef(onAnswer);
@@ -239,7 +283,7 @@ export function CallOverlay({ call, myUid, onAnswer, onClose }: CallOverlayProps
   }, []);
 
   const markConnectionState = useCallback(
-    (pc: RTCPeerConnection, state: string) => {
+    (_pc: RTCPeerConnection, state: string) => {
       if (closedRef.current) return;
       if (state === 'connected' || state === 'completed') {
         everConnectedRef.current = true;
@@ -251,20 +295,10 @@ export function CallOverlay({ call, myUid, onAnswer, onClose }: CallOverlayProps
           setErrMsg('Reconnecting...');
         }
       } else if (state === 'failed') {
-        if (!iceRestartedRef.current && typeof pc.restartIce === 'function') {
-          iceRestartedRef.current = true;
-          setErrMsg('Reconnecting...');
-          try {
-            pc.restartIce();
-            return;
-          } catch {
-            // Fall through to error message
-          }
-        }
         if (!everConnectedRef.current) {
           setStatus('connecting');
         }
-        setErrMsg('Connection failed. Mobile networks may need a TURN relay server.');
+        setErrMsg('Could not connect over mobile data. Check signal or try again.');
       }
     },
     [attachRemoteMedia]
@@ -272,60 +306,74 @@ export function CallOverlay({ call, myUid, onAnswer, onClose }: CallOverlayProps
 
   const ensurePeerConnection = useCallback(async (): Promise<RTCPeerConnection> => {
     if (pcRef.current) return pcRef.current;
+    if (pcInitPromiseRef.current) return pcInitPromiseRef.current;
 
-    const pc = new RTCPeerConnection(RTC_CONFIG);
-    pcRef.current = pc;
+    const init = (async () => {
+      const rtcConfig = await fetchRtcConfig();
+      if (closedRef.current) {
+        throw new Error('CALL_CLOSED');
+      }
+      const pc = new RTCPeerConnection(rtcConfig);
+      pcRef.current = pc;
 
-    const remoteStream = new MediaStream();
-    remoteStreamRef.current = remoteStream;
-    attachRemoteMedia();
-
-    pc.ontrack = (event) => {
-      const incomingTracks =
-        event.streams[0]?.getTracks() ?? (event.track ? [event.track] : []);
-      incomingTracks.forEach((track) => {
-        if (!remoteStream.getTracks().some((t) => t.id === track.id)) {
-          remoteStream.addTrack(track);
-        }
-        if (track.kind === 'video') {
-          setHasRemoteVideo(true);
-          track.onunmute = () => setHasRemoteVideo(true);
-          track.onended = () => setHasRemoteVideo(false);
-        }
-      });
+      const remoteStream = new MediaStream();
+      remoteStreamRef.current = remoteStream;
       attachRemoteMedia();
-    };
 
-    pc.onicecandidate = (event) => {
-      if (event.candidate) {
-        void sendIceCandidate(call.id, myUid, event.candidate.toJSON());
+      pc.ontrack = (event) => {
+        const incomingTracks =
+          event.streams[0]?.getTracks() ?? (event.track ? [event.track] : []);
+        incomingTracks.forEach((track) => {
+          if (!remoteStream.getTracks().some((t) => t.id === track.id)) {
+            remoteStream.addTrack(track);
+          }
+          if (track.kind === 'video') {
+            setHasRemoteVideo(true);
+            track.onunmute = () => setHasRemoteVideo(true);
+            track.onended = () => setHasRemoteVideo(false);
+          }
+        });
+        attachRemoteMedia();
+      };
+
+      pc.onicecandidate = (event) => {
+        if (event.candidate) {
+          void sendIceCandidate(call.id, myUid, event.candidate.toJSON());
+        }
+      };
+
+      pc.onconnectionstatechange = () => {
+        markConnectionState(pc, pc.connectionState);
+      };
+
+      pc.oniceconnectionstatechange = () => {
+        markConnectionState(pc, pc.iceConnectionState);
+      };
+
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({
+          audio: true,
+          video: call.video ? { facingMode: 'user' } : false,
+        });
+        localStreamRef.current = stream;
+        if (localVideoRef.current) {
+          localVideoRef.current.srcObject = stream;
+          void localVideoRef.current.play().catch(() => {});
+        }
+        stream.getTracks().forEach((track) => pc.addTrack(track, stream));
+      } catch {
+        setErrMsg('Allow microphone/camera access in your browser to complete the call.');
       }
-    };
 
-    pc.onconnectionstatechange = () => {
-      markConnectionState(pc, pc.connectionState);
-    };
+      return pc;
+    })();
 
-    pc.oniceconnectionstatechange = () => {
-      markConnectionState(pc, pc.iceConnectionState);
-    };
-
+    pcInitPromiseRef.current = init;
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        audio: true,
-        video: call.video ? { facingMode: 'user' } : false,
-      });
-      localStreamRef.current = stream;
-      if (localVideoRef.current) {
-        localVideoRef.current.srcObject = stream;
-        void localVideoRef.current.play().catch(() => {});
-      }
-      stream.getTracks().forEach((track) => pc.addTrack(track, stream));
-    } catch {
-      setErrMsg('Allow microphone/camera access in your browser to complete the call.');
+      return await init;
+    } finally {
+      pcInitPromiseRef.current = null;
     }
-
-    return pc;
   }, [attachRemoteMedia, call.id, call.video, markConnectionState, myUid]);
 
   const completeAnswerWithOffer = useCallback(
@@ -357,7 +405,8 @@ export function CallOverlay({ call, myUid, onAnswer, onClose }: CallOverlayProps
         if (offer.sdp) {
           await attachCallOffer(call.id, { type: 'offer', sdp: offer.sdp });
         }
-      } catch {
+      } catch (err) {
+        if (err instanceof Error && err.message === 'CALL_CLOSED') return;
         setErrMsg('Could not start call.');
       }
     })();
@@ -378,7 +427,13 @@ export function CallOverlay({ call, myUid, onAnswer, onClose }: CallOverlayProps
         onCloseRef.current();
         return;
       }
-      if (isCaller && latest.answer && !remoteDescSetRef.current && pcRef.current) {
+      if (
+        isCaller &&
+        latest.answer &&
+        !remoteDescSetRef.current &&
+        pcRef.current &&
+        pcRef.current.signalingState === 'have-local-offer'
+      ) {
         remoteDescSetRef.current = true;
         setStatus((prev) => (prev === 'connected' ? prev : 'connecting'));
         pcRef.current
@@ -386,7 +441,9 @@ export function CallOverlay({ call, myUid, onAnswer, onClose }: CallOverlayProps
           .then(() => {
             if (pcRef.current) void flushCandidates(pcRef.current);
           })
-          .catch(() => {});
+          .catch(() => {
+            remoteDescSetRef.current = false;
+          });
       }
       // If callee tapped Answer slightly before the offer arrived, finish answering now
       if (!isCaller && answeredByMeRef.current && latest.offer && !remoteDescSetRef.current && pcRef.current) {
@@ -441,7 +498,8 @@ export function CallOverlay({ call, myUid, onAnswer, onClose }: CallOverlayProps
         return;
       }
       await completeAnswerWithOffer(pc, offer);
-    } catch {
+    } catch (err) {
+      if (err instanceof Error && err.message === 'CALL_CLOSED') return;
       remoteDescSetRef.current = false;
       setErrMsg('Could not answer call.');
     }
