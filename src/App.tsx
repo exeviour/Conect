@@ -107,7 +107,7 @@ export default function App() {
     supported: notificationsSupported,
     toggleNotifications,
     showSystemNotification,
-  } = useNotifications();
+  } = useNotifications(fbUser?.uid);
 
   const seenConvMsRef = useRef<Map<string, number>>(new Map());
   const seenReqIdsRef = useRef<Set<string>>(new Set());

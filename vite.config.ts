@@ -54,12 +54,13 @@ export default defineConfig(() => {
         },
         workbox: {
           maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
+          importScripts: ['/push-sw.js'],
           globPatterns: [
             '**/*.{js,css,html,ico,svg,woff,woff2}',
             'pwa-*.png',
             'apple-touch-icon.png',
           ],
-          globIgnores: ['**/assets/aistudio/**'],
+          globIgnores: ['**/assets/aistudio/**', 'push-sw.js'],
           navigateFallback: '/index.html',
           navigateFallbackDenylist: [/^\/__\//, /^\/api\//, /^\/privacy/, /^\/terms/],
           runtimeCaching: [

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { registerPushSubscription, unregisterPushSubscription } from '../services/push';
 
 const PREF_KEY = 'conect_notifications_enabled';
 
@@ -22,13 +23,19 @@ function getInitialEnabled(): boolean {
   }
 }
 
-export function useNotifications() {
+export function useNotifications(uid?: string) {
   const [permission, setPermission] = useState<PermState>(getInitialPermission);
   const [enabled, setEnabled] = useState<boolean>(getInitialEnabled);
 
   useEffect(() => {
     setPermission(getInitialPermission());
   }, []);
+
+  // Keep this device's Web Push subscription synced with Firestore when enabled
+  useEffect(() => {
+    if (!uid || !enabled || permission !== 'granted') return;
+    void registerPushSubscription(uid);
+  }, [uid, enabled, permission]);
 
   const persistEnabled = useCallback((value: boolean) => {
     setEnabled(value);
@@ -45,6 +52,7 @@ export function useNotifications() {
     }
     if (enabled && Notification.permission === 'granted') {
       persistEnabled(false);
+      if (uid) void unregisterPushSubscription(uid);
       return 'disabled';
     }
     try {
@@ -55,6 +63,7 @@ export function useNotifications() {
       setPermission(result);
       if (result === 'granted') {
         persistEnabled(true);
+        if (uid) void registerPushSubscription(uid);
         return 'enabled';
       }
       persistEnabled(false);
@@ -62,7 +71,7 @@ export function useNotifications() {
     } catch {
       return 'denied';
     }
-  }, [enabled, persistEnabled]);
+  }, [enabled, persistEnabled, uid]);
 
   const showSystemNotification = useCallback(
     async (

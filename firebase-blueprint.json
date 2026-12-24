@@ -625,6 +625,29 @@
         }
       },
       "required": ["reporterId", "targetType", "targetId", "reason", "createdAt"]
+    },
+    "PushDevice": {
+      "title": "PushDevice",
+      "description": "Server-sealed AES-256-GCM Web Push subscription record for one device belonging to a user.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "sealedSub": {
+          "type": "string",
+          "minLength": 16,
+          "maxLength": 4096
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "sealedSub", "updatedAt"]
     }
   },
   "firestore": {
@@ -679,6 +702,10 @@
     "/reports/{reportId}": {
       "schema": { "$ref": "#/entities/Report" },
       "description": "Write-only user safety reports."
+    },
+    "/pushTargets/{uid}/devices/{deviceId}": {
+      "schema": { "$ref": "#/entities/PushDevice" },
+      "description": "Owner-managed AES-256-GCM sealed Web Push device subscriptions."
     }
   }
 }

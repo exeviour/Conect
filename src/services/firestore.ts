@@ -34,6 +34,7 @@ import type {
   SdpPayload,
 } from '../types';
 import { LIMITS, clip, makeDocId, makePairId } from './validation';
+import { sendPushAlert } from './push';
 
 function tsToMs(val: unknown): number {
   if (val instanceof Timestamp) return val.toMillis();
@@ -532,6 +533,7 @@ export async function sendFriendRequest(myUid: string, targetUid: string): Promi
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
+    sendPushAlert({ targetUid, kind: 'friend_request' });
   } catch (err) {
     handleFirestoreError(err, OperationType.CREATE, path);
   }
@@ -898,6 +900,7 @@ export async function sendChatMessage(
       createdAt: serverTimestamp(),
     });
     await batch.commit();
+    sendPushAlert({ targetUid: peerUid, kind: 'message', preview: cleanText });
     return convId;
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, `conversations/${convId}`);
@@ -941,6 +944,12 @@ export async function createCallSession(params: {
       status: 'ringing',
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
+    });
+    sendPushAlert({
+      targetUid: params.callee.uid,
+      kind: 'call',
+      video: params.video,
+      callId,
     });
     return callId;
   } catch (err) {

@@ -288,6 +288,14 @@ service cloud.firestore {
         && data.createdAt is timestamp;
     }
 
+    function isValidPushDevice(data, uid) {
+      return data.keys().hasAll(['ownerId', 'sealedSub', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'sealedSub', 'updatedAt'])
+        && data.ownerId is string && data.ownerId == uid && isValidId(data.ownerId)
+        && data.sealedSub is string && data.sealedSub.size() >= 16 && data.sealedSub.size() <= 4096
+        && data.updatedAt is timestamp;
+    }
+
     // ---------- Public Profiles (No PII) ----------
     match /profiles/{uid} {
       allow get: if isSignedIn() && isValidId(uid);
@@ -638,6 +646,27 @@ service cloud.firestore {
         && isValidReport(incoming())
         && incoming().reporterId == request.auth.uid
         && incoming().createdAt == request.time;
+    }
+
+    // ---------- Encrypted Web Push Device Targets (No Plaintext Endpoints/Keys) ----------
+    match /pushTargets/{uid}/devices/{deviceId} {
+      allow get: if isSignedIn() && isValidId(uid) && isValidId(deviceId) && existing().ownerId == uid;
+      allow list: if isSignedIn() && existing().ownerId == uid;
+      allow create: if isVerified()
+        && isValidId(uid)
+        && isValidId(deviceId)
+        && request.auth.uid == uid
+        && isValidPushDevice(incoming(), uid)
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified()
+        && isValidId(uid)
+        && isValidId(deviceId)
+        && request.auth.uid == uid
+        && isValidPushDevice(incoming(), uid)
+        && incoming().ownerId == existing().ownerId
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['sealedSub', 'updatedAt']);
+      allow delete: if isVerified() && isValidId(uid) && isValidId(deviceId) && request.auth.uid == uid;
     }
   }
 }
