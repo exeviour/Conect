@@ -9,7 +9,15 @@
       "destination": "https://gen-lang-client-0004233798.firebaseapp.com/__/firebase/:path*"
     },
     {
-      "source": "/((?!api/|__/).*)",
+      "source": "/privacy",
+      "destination": "/privacy.html"
+    },
+    {
+      "source": "/terms",
+      "destination": "/terms.html"
+    },
+    {
+      "source": "/((?!api/|__/|privacy|terms).*)",
       "destination": "/index.html"
     }
   ]

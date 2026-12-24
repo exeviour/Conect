@@ -166,6 +166,16 @@ export function AuthGate() {
           <div className="flex justify-center pt-1">
             <PWAInstallButton variant="header" />
           </div>
+
+          <div className="flex items-center justify-center gap-3 pt-1 text-xs text-[#9aa0a6]">
+            <a href="/privacy" className="hover:text-[#9fe08f] transition-colors">
+              Privacy Policy
+            </a>
+            <span aria-hidden="true">·</span>
+            <a href="/terms" className="hover:text-[#9fe08f] transition-colors">
+              Terms of Service
+            </a>
+          </div>
         </div>
       </div>
     </div>
