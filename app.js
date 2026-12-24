@@ -114,7 +114,7 @@ function actions(p, box) {
   const talk = btn('💬 ' + (p.comments[0]?.count || 0), safe(async () => { box.hidden = !box.hidden; if (!box.hidden) await comments(p, box); }), '');
   const share = btn('↗', safe(async () => {
     const link = location.origin + location.pathname + '#post-' + p.id;
-    if (navigator.share) await navigator.share({ title: 'Pamwe', url: link }).catch(() => {});
+    if (navigator.share) await navigator.share({ title: 'Konect', url: link }).catch(() => {});
     else { await navigator.clipboard.writeText(link); alert('Link copied.'); }
   }), '');
   const fav = btn('🔖', safe(() => toggle('favorites', p, fav)), p.favorites.length ? 'on' : '');
@@ -141,7 +141,7 @@ function composer() {
   const post = btn('Post', safe(async () => { if (!text.value.trim()) return; post.disabled = true; await createPost('post', text.value.trim(), []); }));
   return el('div', 'card', el('div', 'row', btn(face(me), () => go('profile', me.id), ''), el('div', 'grow', text),
     picker('🖼️', true, 'image/*,video/*', f => createPost('post', text.value.trim(), f), '')), post,
-    el('div', 'muted', 'Posts and videos can be seen by people on Pamwe.'));
+    el('div', 'muted', 'Posts and videos can be seen by people on Konect.'));
 }
 function viewStories(list, start) {
   const track = el('div', 'gallery');
@@ -379,7 +379,7 @@ const pages = {
     const make = (key, label, value, type) => { const i = field(label, type); i.value = value || ''; inputs[key] = i; return el('label', '', el('div', 'muted', label), i); };
     add(el('div', 'card', photo('Change profile photo', 'avatar', 500), photo('Change cover photo', 'cover', 1200),
       make('name', 'Name', p.name), make('bio', 'Bio', p.bio, 'area'),
-      el('h3', '', 'Everyone on Pamwe can see'), ...DETAILS.map(([k, l]) => make(k, l, p.details[k])),
+      el('h3', '', 'Everyone on Konect can see'), ...DETAILS.map(([k, l]) => make(k, l, p.details[k])),
       el('h3', '', 'Only you can see'), ...PRIVATE.map(([k, l, t]) => make(k, l, priv?.data[k], t)),
       btn('Save', safe(async () => {
         const name = inputs.name.value.trim(); if (!name) throw new Error('Enter your name.');
@@ -420,7 +420,7 @@ function go(page, arg) {
   document.querySelectorAll('.overlay').forEach(o => o.remove());
   document.querySelectorAll('video').forEach(v => v.pause());
   $('view').replaceChildren(); $('view').className = ''; $('view').scrollTop = 0;
-  $('title').textContent = TABS.find(t => t[0] === page)?.[2] || 'Pamwe';
+  $('title').textContent = TABS.find(t => t[0] === page)?.[2] || 'Konect';
   $('nav').hidden = false;
   $('nav').replaceChildren(...TABS.map(([k, icon, label]) => btn(el('div', '', el('span', '', icon), label), () => go(k), k === page ? 'on' : '')));
   pages[page](arg, stale).catch(e => { if (!stale()) add(el('div', 'card', 'Could not load. ' + (e.message || ''), btn('Try again', () => go(page, arg)))); });
@@ -428,7 +428,7 @@ function go(page, arg) {
 
 /* ---------- login ---------- */
 function authPage(mode = 'login') {
-  renderId++; $('nav').hidden = true; $('view').className = ''; $('title').textContent = 'Pamwe';
+  renderId++; $('nav').hidden = true; $('view').className = ''; $('title').textContent = 'Konect';
   const name = field('Your name'), email = field('Email', 'email'), pass = field(mode === 'new' ? 'New password' : 'Password', 'password'), note = el('div', 'error');
   const agree = field('I agree', 'checkbox');
   const terms = el('a', '', 'Terms'), privacy = el('a', '', 'Privacy policy'); terms.href = 'terms.html'; privacy.href = 'privacy.html';

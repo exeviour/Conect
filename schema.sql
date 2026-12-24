@@ -1,4 +1,4 @@
--- Pamwe database. Paste ALL of this into Supabase > SQL Editor and press Run (once).
+-- Konect database. Paste ALL of this into Supabase > SQL Editor and press Run (once).
 
 create table public.profiles (
   id uuid primary key references auth.users(id) on delete cascade,

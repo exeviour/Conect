@@ -1,5 +1,5 @@
 // Keeps the app opening on a weak connection. Always tries the internet first.
-const CACHE = 'pamwe-v1';
+const CACHE = 'konect-v1';
 const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'config.js', 'manifest.json', 'icon-192.png', 'terms.html', 'privacy.html'];
 self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(self.clients.claim()));

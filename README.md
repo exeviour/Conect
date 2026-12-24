@@ -1,4 +1,4 @@
-# Pamwe: how to go live
+# Konect: how to go live
 
 ## 1. Database (10 minutes)
 1. At supabase.com create a free project.
