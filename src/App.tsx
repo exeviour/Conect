@@ -7,6 +7,7 @@ import {
   Home,
   Loader2,
   MessageCircle,
+  RefreshCw,
   ShoppingBag,
   User as UserIcon,
   X,
@@ -27,6 +28,12 @@ import { auth } from './lib/firebase';
 import {
   createCallSession,
   ensureUserProfile,
+  fetchCallsOnce,
+  fetchConversationsOnce,
+  fetchFriendshipsOnce,
+  fetchListingsOnce,
+  fetchPostsOnce,
+  fetchProfilesOnce,
   markConversationReceipt,
   sendChatMessage,
   subscribeBookmarks,
@@ -52,8 +59,10 @@ import { StoryViewer } from './components/StoryViewer';
 import { PWAInstallButton } from './components/PWAInstallButton';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { useNotifications } from './hooks/useNotifications';
+import { usePullToRefresh } from './hooks/usePullToRefresh';
 
 const LAST_SEEN_KEY = 'conect_last_seen_conv';
+const NAV_STATE_KEY = 'conect_nav_v1';
 
 interface ToastAlert {
   id: string;
@@ -70,6 +79,42 @@ function loadLastSeenMap(): Record<string, number> {
     return parsed && typeof parsed === 'object' ? (parsed as Record<string, number>) : {};
   } catch {
     return {};
+  }
+}
+
+function loadSavedNavState(): {
+  activeTab: TabId;
+  chatViewMode: ChatViewMode;
+  openPeerUid: string;
+  viewUserUid: string | null;
+} {
+  try {
+    const raw = sessionStorage.getItem(NAV_STATE_KEY);
+    if (!raw) {
+      return { activeTab: 'home', chatViewMode: 'Messages', openPeerUid: '', viewUserUid: null };
+    }
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    const tab = parsed.activeTab;
+    const validTab: TabId =
+      tab === 'home' ||
+      tab === 'chat' ||
+      tab === 'explore' ||
+      tab === 'pay' ||
+      tab === 'profile' ||
+      tab === 'edit'
+        ? tab
+        : 'home';
+    const cvm = parsed.chatViewMode;
+    const validCvm: ChatViewMode =
+      cvm === 'Messages' || cvm === 'Friends' || cvm === 'Calls' ? cvm : 'Messages';
+    return {
+      activeTab: validTab,
+      chatViewMode: validCvm,
+      openPeerUid: typeof parsed.openPeerUid === 'string' ? parsed.openPeerUid : '',
+      viewUserUid: typeof parsed.viewUserUid === 'string' ? parsed.viewUserUid : null,
+    };
+  } catch {
+    return { activeTab: 'home', chatViewMode: 'Messages', openPeerUid: '', viewUserUid: null };
   }
 }
 
@@ -94,10 +139,11 @@ export default function App() {
   const [calls, setCalls] = useState<CloudCall[]>([]);
   const [bookmarks, setBookmarks] = useState<Bookmark[]>([]);
 
-  const [activeTab, setActiveTab] = useState<TabId>('home');
-  const [chatViewMode, setChatViewMode] = useState<ChatViewMode>('Messages');
-  const [openPeerUid, setOpenPeerUid] = useState('');
-  const [viewUserUid, setViewUserUid] = useState<string | null>(null);
+  const [initialNav] = useState(loadSavedNavState);
+  const [activeTab, setActiveTab] = useState<TabId>(initialNav.activeTab);
+  const [chatViewMode, setChatViewMode] = useState<ChatViewMode>(initialNav.chatViewMode);
+  const [openPeerUid, setOpenPeerUid] = useState(initialNav.openPeerUid);
+  const [viewUserUid, setViewUserUid] = useState<string | null>(initialNav.viewUserUid);
   const [comingSoon, setComingSoon] = useState<{ name: string; backTab: TabId } | null>(null);
   const [storyViewer, setStoryViewer] = useState<{ items: CloudPost[]; index: number } | null>(
     null
@@ -111,6 +157,8 @@ export default function App() {
   const [activeCallId, setActiveCallId] = useState<string | null>(null);
   const [lastSeenConv, setLastSeenConv] = useState<Record<string, number>>(loadLastSeenMap);
   const [toast, setToast] = useState<ToastAlert | null>(null);
+  const [refreshingSection, setRefreshingSection] = useState(false);
+  const [chatRefreshTick, setChatRefreshTick] = useState(0);
 
   const {
     enabled: notificationsEnabled,
@@ -128,10 +176,11 @@ export default function App() {
   const reqInitRef = useRef(false);
   const callInitRef = useRef(false);
   const toastTimerRef = useRef<number | null>(null);
+  const mainScrollRef = useRef<HTMLElement>(null);
   const navStateRef = useRef({
-    activeTab: 'home' as TabId,
-    openPeerUid: '',
-    viewUserUid: null as string | null,
+    activeTab: initialNav.activeTab,
+    openPeerUid: initialNav.openPeerUid,
+    viewUserUid: initialNav.viewUserUid,
     comingSoon: null as { name: string; backTab: TabId } | null,
     storyViewer: null as { items: CloudPost[]; index: number } | null,
     mediaViewer: null as {
@@ -159,6 +208,17 @@ export default function App() {
       mediaViewer,
     };
   }, [activeTab, openPeerUid, viewUserUid, comingSoon, storyViewer, mediaViewer]);
+
+  useEffect(() => {
+    try {
+      sessionStorage.setItem(
+        NAV_STATE_KEY,
+        JSON.stringify({ activeTab, chatViewMode, openPeerUid, viewUserUid })
+      );
+    } catch {
+      // Ignore storage write errors
+    }
+  }, [activeTab, chatViewMode, openPeerUid, viewUserUid]);
 
   // Keep Android/browser Back button navigating cleanly back instead of closing the app
   useEffect(() => {
@@ -229,6 +289,15 @@ export default function App() {
       clearRetry();
       setFbUser(user);
       if (!user) {
+        try {
+          sessionStorage.removeItem(NAV_STATE_KEY);
+        } catch {
+          // Ignore storage errors
+        }
+        setActiveTab('home');
+        setChatViewMode('Messages');
+        setOpenPeerUid('');
+        setViewUserUid(null);
         setMe(null);
         setProfiles([]);
         setPosts([]);
@@ -609,6 +678,85 @@ export default function App() {
     []
   );
 
+  const handleRefreshCurrentSection = useCallback(async () => {
+    if (!uid || refreshingSection) return;
+    setRefreshingSection(true);
+    try {
+      if (viewUserUid) {
+        const [nextPosts, nextProfiles, nextFriends] = await Promise.all([
+          fetchPostsOnce(),
+          fetchProfilesOnce(),
+          fetchFriendshipsOnce(uid),
+        ]);
+        setPosts(nextPosts);
+        setProfiles(nextProfiles);
+        const mine = nextProfiles.find((p) => p.uid === uid);
+        if (mine) setMe(mine);
+        setFriendships(nextFriends);
+      } else if (activeTab === 'chat') {
+        const [nextConvs, nextFriends, nextCalls, nextProfiles] = await Promise.all([
+          fetchConversationsOnce(uid),
+          fetchFriendshipsOnce(uid),
+          fetchCallsOnce(uid),
+          fetchProfilesOnce(),
+        ]);
+        setConversations(nextConvs);
+        setFriendships(nextFriends);
+        setCalls(nextCalls);
+        setProfiles(nextProfiles);
+        const mine = nextProfiles.find((p) => p.uid === uid);
+        if (mine) setMe(mine);
+        setChatRefreshTick((n) => n + 1);
+      } else if (activeTab === 'pay') {
+        const [nextListings, nextProfiles] = await Promise.all([
+          fetchListingsOnce(),
+          fetchProfilesOnce(),
+        ]);
+        setListings(nextListings);
+        setProfiles(nextProfiles);
+      } else if (activeTab === 'profile' || activeTab === 'edit') {
+        const [nextPosts, nextProfiles, nextFriends] = await Promise.all([
+          fetchPostsOnce(),
+          fetchProfilesOnce(),
+          fetchFriendshipsOnce(uid),
+        ]);
+        setPosts(nextPosts);
+        setProfiles(nextProfiles);
+        const mine = nextProfiles.find((p) => p.uid === uid);
+        if (mine) setMe(mine);
+        setFriendships(nextFriends);
+      } else {
+        const [nextPosts, nextProfiles] = await Promise.all([
+          fetchPostsOnce(),
+          fetchProfilesOnce(),
+        ]);
+        setPosts(nextPosts);
+        setProfiles(nextProfiles);
+        const mine = nextProfiles.find((p) => p.uid === uid);
+        if (mine) setMe(mine);
+      }
+    } catch {
+      // Live listeners remain active even if manual refresh encounters a transient error
+    } finally {
+      setRefreshingSection(false);
+    }
+  }, [uid, refreshingSection, activeTab, viewUserUid]);
+
+  const {
+    pullDistance: mainPullDistance,
+    readyToRefresh: mainReadyToRefresh,
+    handlers: mainPullHandlers,
+  } = usePullToRefresh({
+    scrollRef: mainScrollRef,
+    enabled:
+      Boolean(fbUser && me) &&
+      !(activeTab === 'explore' && !comingSoon && !viewUserUid) &&
+      !(activeTab === 'chat' && Boolean(openPeerUid) && !comingSoon && !viewUserUid) &&
+      !comingSoon,
+    refreshing: refreshingSection,
+    onRefresh: handleRefreshCurrentSection,
+  });
+
   if (!authReady || (fbUser && !me)) {
     return (
       <div className="min-h-dvh bg-[var(--c-canvas)] text-[var(--c-text)] flex flex-col items-center justify-center gap-3">
@@ -823,10 +971,10 @@ export default function App() {
             isInReels
               ? 'hidden'
               : isInChatThread
-                ? 'hidden lg:flex justify-center'
+                ? 'hidden lg:flex relative justify-center'
                 : isHomeHeader
                   ? 'flex justify-between gap-2'
-                  : 'flex justify-center'
+                  : 'flex relative justify-center'
           }`}
         >
           <h1
@@ -838,8 +986,18 @@ export default function App() {
           >
             {currentTitle}
           </h1>
-          {isHomeHeader && (
+          {isHomeHeader ? (
             <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => void handleRefreshCurrentSection()}
+                disabled={refreshingSection}
+                aria-label="Refresh feed"
+                title="Refresh feed"
+                className="w-9 h-9 rounded-xl bg-[var(--c-raised)] text-[var(--c-text-muted)] hover:text-[var(--c-text-strong)] flex items-center justify-center transition-colors cursor-pointer disabled:opacity-60"
+              >
+                <RefreshCw className={`w-4 h-4 ${refreshingSection ? 'animate-spin' : ''}`} />
+              </button>
               {notificationsSupported && (
                 <button
                   type="button"
@@ -860,11 +1018,26 @@ export default function App() {
               )}
               <PWAInstallButton variant="header" />
             </div>
+          ) : (
+            !comingSoon && (
+              <button
+                type="button"
+                onClick={() => void handleRefreshCurrentSection()}
+                disabled={refreshingSection}
+                aria-label={`Refresh ${currentTitle}`}
+                title={`Refresh ${currentTitle}`}
+                className="absolute right-3 w-9 h-9 rounded-xl bg-[var(--c-raised)] text-[var(--c-text-muted)] hover:text-[var(--c-text-strong)] flex items-center justify-center transition-colors cursor-pointer disabled:opacity-60"
+              >
+                <RefreshCw className={`w-4 h-4 ${refreshingSection ? 'animate-spin' : ''}`} />
+              </button>
+            )
           )}
         </header>
 
         <main
-          className={`flex-1 min-h-0 ${
+          ref={mainScrollRef}
+          {...mainPullHandlers}
+          className={`flex-1 min-h-0 overscroll-y-contain ${
             activeTab === 'explore' && !comingSoon && !viewProfile
               ? 'overflow-hidden p-0 bg-black'
               : isInChatThread
@@ -874,6 +1047,29 @@ export default function App() {
                   : 'overflow-y-auto px-3 py-4 sm:px-6'
           }`}
         >
+          {!isInReels && !isInChatThread && (mainPullDistance > 0 || refreshingSection) && (
+            <div
+              style={
+                mainPullDistance > 0
+                  ? { height: `${Math.max(36, Math.round(mainPullDistance * 0.7))}px` }
+                  : undefined
+              }
+              className="flex items-center justify-center gap-2 py-2 text-xs font-medium text-[var(--c-text-muted)]"
+            >
+              <RefreshCw
+                className={`w-3.5 h-3.5 text-[var(--c-accent-text)] ${
+                  refreshingSection || mainReadyToRefresh ? 'animate-spin' : ''
+                }`}
+              />
+              <span>
+                {refreshingSection
+                  ? 'Refreshing...'
+                  : mainReadyToRefresh
+                    ? 'Release to refresh'
+                    : 'Pull to refresh'}
+              </span>
+            </div>
+          )}
           {activeTab === 'explore' && !comingSoon && !viewProfile ? (
             <div className="h-full w-full">
               <ReelsView
@@ -882,6 +1078,8 @@ export default function App() {
                 posts={posts}
                 savedReelIds={savedReelIds}
                 onOpenUser={handleOpenUser}
+                onRefresh={handleRefreshCurrentSection}
+                refreshing={refreshingSection}
               />
             </div>
           ) : isInChatThread ? (
@@ -899,6 +1097,9 @@ export default function App() {
                 conversations={conversations}
                 calls={calls}
                 onStartCall={(peer, video) => void handleStartCall(peer, video)}
+                refreshTick={chatRefreshTick}
+                refreshing={refreshingSection}
+                onRefresh={() => void handleRefreshCurrentSection()}
               />
             </div>
           ) : (
@@ -967,6 +1168,9 @@ export default function App() {
                   conversations={conversations}
                   calls={calls}
                   onStartCall={(peer, video) => void handleStartCall(peer, video)}
+                  refreshTick={chatRefreshTick}
+                  refreshing={refreshingSection}
+                  onRefresh={() => void handleRefreshCurrentSection()}
                 />
               ) : activeTab === 'pay' ? (
                 <MarketView

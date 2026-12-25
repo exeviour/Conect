@@ -4,6 +4,7 @@ import {
   deleteDoc,
   doc,
   getDoc,
+  getDocs,
   increment,
   limit,
   onSnapshot,
@@ -473,6 +474,19 @@ export function subscribeProfiles(cb: (profiles: PublicProfile[]) => void): Unsu
   );
 }
 
+export async function fetchProfilesOnce(): Promise<PublicProfile[]> {
+  const path = 'profiles';
+  try {
+    const q = query(collection(db, path), where('discoverable', '==', true), limit(100));
+    const snap = await getDocs(q);
+    return snap.docs
+      .map((d) => mapProfile(d.data() as Record<string, unknown>, d.id))
+      .sort((a, b) => a.displayNameLower.localeCompare(b.displayNameLower));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, path);
+  }
+}
+
 // ---------- Bookmarks ----------
 export function subscribeBookmarks(uid: string, cb: (bookmarks: Bookmark[]) => void): Unsubscribe {
   const path = `users/${uid}/bookmarks`;
@@ -523,29 +537,40 @@ export async function toggleBookmark(
 }
 
 // ---------- Friendships ----------
+function mapFriendshipDoc(data: Record<string, unknown>, id: string): Friendship {
+  const parts = Array.isArray(data.participants) ? data.participants : ['', ''];
+  return {
+    id,
+    participants: [String(parts[0] || ''), String(parts[1] || '')],
+    requesterId: String(data.requesterId || ''),
+    recipientId: String(data.recipientId || ''),
+    status: data.status === 'accepted' ? 'accepted' : 'pending',
+    createdAtMs: tsToMs(data.createdAt),
+    updatedAtMs: tsToMs(data.updatedAt),
+  };
+}
+
 export function subscribeFriendships(uid: string, cb: (items: Friendship[]) => void): Unsubscribe {
   const path = 'friendships';
   const q = query(collection(db, path), where('participants', 'array-contains', uid), limit(200));
   return onSnapshot(
     q,
     (snap) => {
-      const list: Friendship[] = snap.docs.map((d) => {
-        const data = d.data() as Record<string, unknown>;
-        const parts = Array.isArray(data.participants) ? data.participants : ['', ''];
-        return {
-          id: d.id,
-          participants: [String(parts[0] || ''), String(parts[1] || '')],
-          requesterId: String(data.requesterId || ''),
-          recipientId: String(data.recipientId || ''),
-          status: data.status === 'accepted' ? 'accepted' : 'pending',
-          createdAtMs: tsToMs(data.createdAt),
-          updatedAtMs: tsToMs(data.updatedAt),
-        };
-      });
-      cb(list);
+      cb(snap.docs.map((d) => mapFriendshipDoc(d.data() as Record<string, unknown>, d.id)));
     },
     (err) => handleFirestoreError(err, OperationType.LIST, path)
   );
+}
+
+export async function fetchFriendshipsOnce(uid: string): Promise<Friendship[]> {
+  const path = 'friendships';
+  try {
+    const q = query(collection(db, path), where('participants', 'array-contains', uid), limit(200));
+    const snap = await getDocs(q);
+    return snap.docs.map((d) => mapFriendshipDoc(d.data() as Record<string, unknown>, d.id));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, path);
+  }
 }
 
 export async function sendFriendRequest(myUid: string, targetUid: string): Promise<void> {
@@ -601,6 +626,19 @@ export function subscribePosts(cb: (posts: CloudPost[]) => void): Unsubscribe {
     },
     (err) => handleFirestoreError(err, OperationType.LIST, path)
   );
+}
+
+export async function fetchPostsOnce(): Promise<CloudPost[]> {
+  const path = 'posts';
+  try {
+    const q = query(collection(db, path), where('visibility', '==', 'public'), limit(120));
+    const snap = await getDocs(q);
+    return snap.docs
+      .map((d) => mapPost(d.data() as Record<string, unknown>, d.id))
+      .sort((a, b) => b.createdAtMs - a.createdAtMs);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, path);
+  }
 }
 
 export async function createCloudPost(params: {
@@ -768,6 +806,19 @@ export function subscribeListings(cb: (listings: CloudListing[]) => void): Unsub
   );
 }
 
+export async function fetchListingsOnce(): Promise<CloudListing[]> {
+  const path = 'listings';
+  try {
+    const q = query(collection(db, path), where('visibility', '==', 'public'), limit(120));
+    const snap = await getDocs(q);
+    return snap.docs
+      .map((d) => mapListing(d.data() as Record<string, unknown>, d.id))
+      .sort((a, b) => b.createdAtMs - a.createdAtMs);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, path);
+  }
+}
+
 export async function createCloudListing(params: {
   seller: PublicProfile;
   title: string;
@@ -836,6 +887,23 @@ export async function deleteCloudListing(listingId: string): Promise<void> {
 }
 
 // ---------- Private 1-on-1 Chat ----------
+function mapConversationDoc(data: Record<string, unknown>, id: string): Conversation {
+  const parts = Array.isArray(data.participants) ? data.participants : ['', ''];
+  return {
+    id,
+    participants: [String(parts[0] || ''), String(parts[1] || '')] as [string, string],
+    lastMessage: String(data.lastMessage || ''),
+    lastSenderId: String(data.lastSenderId || ''),
+    lastMessageAtMs: tsToMs(data.lastMessageAt),
+    deliveredAt0Ms: optTsToMs(data.deliveredAt0),
+    deliveredAt1Ms: optTsToMs(data.deliveredAt1),
+    readAt0Ms: optTsToMs(data.readAt0),
+    readAt1Ms: optTsToMs(data.readAt1),
+    createdAtMs: tsToMs(data.createdAt),
+    updatedAtMs: tsToMs(data.updatedAt),
+  };
+}
+
 export function subscribeConversations(
   uid: string,
   cb: (conversations: Conversation[]) => void
@@ -845,29 +913,26 @@ export function subscribeConversations(
   return onSnapshot(
     q,
     (snap) => {
-      const list: Conversation[] = snap.docs
-        .map((d) => {
-          const data = d.data() as Record<string, unknown>;
-          const parts = Array.isArray(data.participants) ? data.participants : ['', ''];
-          return {
-            id: d.id,
-            participants: [String(parts[0] || ''), String(parts[1] || '')] as [string, string],
-            lastMessage: String(data.lastMessage || ''),
-            lastSenderId: String(data.lastSenderId || ''),
-            lastMessageAtMs: tsToMs(data.lastMessageAt),
-            deliveredAt0Ms: optTsToMs(data.deliveredAt0),
-            deliveredAt1Ms: optTsToMs(data.deliveredAt1),
-            readAt0Ms: optTsToMs(data.readAt0),
-            readAt1Ms: optTsToMs(data.readAt1),
-            createdAtMs: tsToMs(data.createdAt),
-            updatedAtMs: tsToMs(data.updatedAt),
-          };
-        })
+      const list = snap.docs
+        .map((d) => mapConversationDoc(d.data() as Record<string, unknown>, d.id))
         .sort((a, b) => b.lastMessageAtMs - a.lastMessageAtMs);
       cb(list);
     },
     (err) => handleFirestoreError(err, OperationType.LIST, path)
   );
+}
+
+export async function fetchConversationsOnce(uid: string): Promise<Conversation[]> {
+  const path = 'conversations';
+  try {
+    const q = query(collection(db, path), where('participants', 'array-contains', uid), limit(60));
+    const snap = await getDocs(q);
+    return snap.docs
+      .map((d) => mapConversationDoc(d.data() as Record<string, unknown>, d.id))
+      .sort((a, b) => b.lastMessageAtMs - a.lastMessageAtMs);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, path);
+  }
 }
 
 export async function markConversationReceipt(
@@ -889,6 +954,15 @@ export async function markConversationReceipt(
   }
 }
 
+function mapMessageDoc(data: Record<string, unknown>, id: string): CloudMessage {
+  return {
+    id,
+    senderId: String(data.senderId || ''),
+    text: String(data.text || ''),
+    createdAtMs: tsToMs(data.createdAt),
+  };
+}
+
 export function subscribeMessages(
   conversationId: string,
   cb: (messages: CloudMessage[]) => void
@@ -898,19 +972,21 @@ export function subscribeMessages(
   return onSnapshot(
     q,
     (snap) => {
-      const list: CloudMessage[] = snap.docs.map((d) => {
-        const data = d.data() as Record<string, unknown>;
-        return {
-          id: d.id,
-          senderId: String(data.senderId || ''),
-          text: String(data.text || ''),
-          createdAtMs: tsToMs(data.createdAt),
-        };
-      });
-      cb(list);
+      cb(snap.docs.map((d) => mapMessageDoc(d.data() as Record<string, unknown>, d.id)));
     },
     (err) => handleFirestoreError(err, OperationType.LIST, path)
   );
+}
+
+export async function fetchMessagesOnce(conversationId: string): Promise<CloudMessage[]> {
+  const path = `conversations/${conversationId}/messages`;
+  try {
+    const q = query(collection(db, path), orderBy('createdAt', 'asc'), limit(150));
+    const snap = await getDocs(q);
+    return snap.docs.map((d) => mapMessageDoc(d.data() as Record<string, unknown>, d.id));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, path);
+  }
 }
 
 export async function sendChatMessage(
@@ -971,6 +1047,19 @@ export function subscribeCalls(uid: string, cb: (calls: CloudCall[]) => void): U
     },
     (err) => handleFirestoreError(err, OperationType.LIST, path)
   );
+}
+
+export async function fetchCallsOnce(uid: string): Promise<CloudCall[]> {
+  const path = 'calls';
+  try {
+    const q = query(collection(db, path), where('participants', 'array-contains', uid), limit(50));
+    const snap = await getDocs(q);
+    return snap.docs
+      .map((d) => mapCall(d.data() as Record<string, unknown>, d.id))
+      .sort((a, b) => b.createdAtMs - a.createdAtMs);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, path);
+  }
 }
 
 export async function createCallSession(params: {

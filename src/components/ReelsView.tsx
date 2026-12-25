@@ -4,6 +4,7 @@ import {
   Loader2,
   MessageCircle,
   MoreVertical,
+  RefreshCw,
   Share2,
   ThumbsUp,
   Trash2,
@@ -25,6 +26,7 @@ import {
 } from '../services/firestore';
 import { downloadRemoteMedia, uploadMediaFile } from '../services/media';
 import { getFriendlyError } from '../lib/firebase';
+import { usePullToRefresh } from '../hooks/usePullToRefresh';
 import { Avatar } from './Avatar';
 import { MediaMenuSheet } from './MediaViewer';
 
@@ -34,6 +36,8 @@ interface ReelsViewProps {
   posts: CloudPost[];
   savedReelIds: Set<string>;
   onOpenUser: (uid: string) => void;
+  onRefresh?: () => void | Promise<void>;
+  refreshing?: boolean;
 }
 
 interface ReelEntry {
@@ -48,6 +52,8 @@ export function ReelsView({
   posts,
   savedReelIds,
   onOpenUser,
+  onRefresh,
+  refreshing = false,
 }: ReelsViewProps) {
   const [muted, setMuted] = useState(true);
   const [openCommentsPostId, setOpenCommentsPostId] = useState<string | null>(null);
@@ -60,6 +66,12 @@ export function ReelsView({
   const [likedMap, setLikedMap] = useState<Record<string, boolean>>({});
   const containerRef = useRef<HTMLDivElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+  const { pullDistance, readyToRefresh, handlers: pullHandlers } = usePullToRefresh({
+    scrollRef: containerRef,
+    enabled: Boolean(onRefresh),
+    refreshing,
+    onRefresh: onRefresh || (() => {}),
+  });
 
   const reels: ReelEntry[] = [];
   for (const post of posts) {
@@ -236,9 +248,25 @@ export function ReelsView({
 
   return (
     <div className="relative h-full bg-black">
+      {(pullDistance > 0 || refreshing) && (
+        <div
+          style={
+            pullDistance > 0 ? { transform: `translate(-50%, ${Math.min(48, pullDistance)}px)` } : undefined
+          }
+          className="pointer-events-none absolute left-1/2 -translate-x-1/2 top-3 z-20 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-black/75 text-white text-xs font-medium backdrop-blur-sm shadow-lg"
+        >
+          <RefreshCw
+            className={`w-3.5 h-3.5 ${refreshing || readyToRefresh ? 'animate-spin' : ''}`}
+          />
+          <span>
+            {refreshing ? 'Refreshing reels...' : readyToRefresh ? 'Release to refresh' : 'Pull to refresh'}
+          </span>
+        </div>
+      )}
       <div
         ref={containerRef}
-        className="h-full overflow-y-auto snap-y snap-mandatory no-scrollbar"
+        {...pullHandlers}
+        className="h-full overflow-y-auto overscroll-y-contain snap-y snap-mandatory no-scrollbar"
       >
         {reels.map((entry) => {
           const author = profilesMap[entry.post.authorId];
@@ -278,6 +306,18 @@ export function ReelsView({
               <div className="pointer-events-none absolute inset-x-0 bottom-0 h-44 bg-gradient-to-t from-black/80 via-black/30 to-transparent" />
 
               <div className="absolute top-3 right-3 flex items-center gap-2">
+                {onRefresh && (
+                  <button
+                    type="button"
+                    onClick={() => void onRefresh()}
+                    disabled={refreshing}
+                    aria-label="Refresh reels"
+                    title="Refresh reels"
+                    className="w-10 h-10 rounded-full bg-black/55 text-white flex items-center justify-center hover:bg-black/75 cursor-pointer disabled:opacity-50"
+                  >
+                    <RefreshCw className={`w-4 h-4 ${refreshing ? 'animate-spin' : ''}`} />
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => fileRef.current?.click()}

@@ -7,6 +7,7 @@ import {
   CheckCheck,
   MessageCircle,
   Phone,
+  RefreshCw,
   Search,
   UserCheck,
   UserPlus,
@@ -23,6 +24,7 @@ import type {
 } from '../types';
 import {
   acceptFriendRequest,
+  fetchMessagesOnce,
   removeFriendship,
   sendChatMessage,
   sendFriendRequest,
@@ -109,6 +111,9 @@ interface ChatViewProps {
   conversations: Conversation[];
   calls: CloudCall[];
   onStartCall: (peer: PublicProfile, video: boolean) => void;
+  refreshTick?: number;
+  refreshing?: boolean;
+  onRefresh?: () => void;
 }
 
 export function ChatView({
@@ -124,6 +129,9 @@ export function ChatView({
   conversations,
   calls,
   onStartCall,
+  refreshTick = 0,
+  refreshing = false,
+  onRefresh,
 }: ChatViewProps) {
   const [search, setSearch] = useState('');
   const [draft, setDraft] = useState('');
@@ -156,6 +164,17 @@ export function ChatView({
     }
     return subscribeMessages(activeConvId, setMessages);
   }, [activeConvId, hasExistingConv]);
+
+  useEffect(() => {
+    if (!refreshTick || !activeConvId || !hasExistingConv) return;
+    let active = true;
+    void fetchMessagesOnce(activeConvId).then((fresh) => {
+      if (active) setMessages(fresh);
+    });
+    return () => {
+      active = false;
+    };
+  }, [refreshTick, activeConvId, hasExistingConv]);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -218,29 +237,43 @@ export function ChatView({
             </button>
           </div>
 
-          {peer && (
-            <div className="flex items-center gap-1.5 shrink-0">
+          <div className="flex items-center gap-1.5 shrink-0">
+            {onRefresh && (
               <button
                 type="button"
-                onClick={() => onStartCall(peer, false)}
-                aria-label={`Audio call ${peerName}`}
-                className="w-10 h-10 rounded-full bg-[var(--c-raised)] hover:bg-[#1c7c0f] text-[var(--c-text)] hover:text-white flex items-center justify-center cursor-pointer transition-colors"
+                onClick={onRefresh}
+                disabled={refreshing}
+                aria-label="Refresh chat"
+                title="Refresh chat"
+                className="w-10 h-10 rounded-full bg-[var(--c-raised)] hover:bg-[var(--c-line)] text-[var(--c-text)] flex items-center justify-center cursor-pointer transition-colors disabled:opacity-60"
               >
-                <Phone className="w-4 h-4" />
+                <RefreshCw className={`w-4 h-4 ${refreshing ? 'animate-spin' : ''}`} />
               </button>
-              <button
-                type="button"
-                onClick={() => onStartCall(peer, true)}
-                aria-label={`Video call ${peerName}`}
-                className="w-10 h-10 rounded-full bg-[var(--c-raised)] hover:bg-[#1c7c0f] text-[var(--c-text)] hover:text-white flex items-center justify-center cursor-pointer transition-colors"
-              >
-                <Video className="w-4 h-4" />
-              </button>
-            </div>
-          )}
+            )}
+            {peer && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => onStartCall(peer, false)}
+                  aria-label={`Audio call ${peerName}`}
+                  className="w-10 h-10 rounded-full bg-[var(--c-raised)] hover:bg-[#1c7c0f] text-[var(--c-text)] hover:text-white flex items-center justify-center cursor-pointer transition-colors"
+                >
+                  <Phone className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onStartCall(peer, true)}
+                  aria-label={`Video call ${peerName}`}
+                  className="w-10 h-10 rounded-full bg-[var(--c-raised)] hover:bg-[#1c7c0f] text-[var(--c-text)] hover:text-white flex items-center justify-center cursor-pointer transition-colors"
+                >
+                  <Video className="w-4 h-4" />
+                </button>
+              </>
+            )}
+          </div>
         </div>
 
-        <div className="flex-1 min-h-0 overflow-y-auto px-3 py-4 space-y-2">
+        <div className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain px-3 py-4 space-y-2">
           {messages.length === 0 ? (
             <p className="text-sm text-[var(--c-text-dim)] text-center py-8">
               Say hello to start chatting live with {peerName}.

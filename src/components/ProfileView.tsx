@@ -616,6 +616,11 @@ export function ProfileView({
               type="button"
               onClick={() => {
                 void (async () => {
+                  try {
+                    sessionStorage.removeItem('conect_nav_v1');
+                  } catch {
+                    // Ignore storage errors
+                  }
                   await updateUserPresence(me.uid, false);
                   await signOut(auth);
                 })();
