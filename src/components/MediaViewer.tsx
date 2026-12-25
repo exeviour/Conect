@@ -11,18 +11,17 @@ import {
   ThumbsUp,
   X,
 } from 'lucide-react';
-import type { CloudComment, CloudPost, MediaRect, PublicProfile } from '../types';
+import type { CloudPost, MediaRect, PublicProfile } from '../types';
 import {
-  addPostComment,
   incrementPostShare,
   isPostLikedByUser,
   submitContentReport,
-  subscribePostComments,
   toggleBookmark,
   togglePostLike,
 } from '../services/firestore';
 import { downloadRemoteMedia } from '../services/media';
 import { getPublicAppOrigin } from '../utils/storage';
+import { CommentsPanel } from './CommentsPanel';
 
 interface MediaMenuSheetProps {
   isVideo: boolean;
@@ -435,8 +434,6 @@ export function MediaViewer({
     null
   );
   const [commentsPostId, setCommentsPostId] = useState<string | null>(null);
-  const [comments, setComments] = useState<CloudComment[]>([]);
-  const [commentText, setCommentText] = useState('');
   const [toast, setToast] = useState('');
 
   const initialTransform = useMemo(() => {
@@ -506,11 +503,6 @@ export function MediaViewer({
       active = false;
     };
   }, [activePost?.id, me.uid]);
-
-  useEffect(() => {
-    if (!commentsPostId) return;
-    return subscribePostComments(commentsPostId, setComments);
-  }, [commentsPostId]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -605,18 +597,6 @@ export function MediaViewer({
     }
   };
 
-  const handleSendComment = async () => {
-    if (!commentsPostId) return;
-    const t = commentText.trim();
-    if (!t) return;
-    setCommentText('');
-    try {
-      await addPostComment(commentsPostId, me, t);
-    } catch {
-      showToast('Could not send comment.');
-    }
-  };
-
   const visible = stageEntered && !closing;
 
   return (
@@ -669,58 +649,14 @@ export function MediaViewer({
       )}
 
       {commentsPostId && (
-        <div
-          className="fixed inset-0 z-[55] bg-black/50 flex flex-col justify-end"
-          onClick={() => setCommentsPostId(null)}
-        >
-          <div
-            className="max-h-[60%] bg-[var(--c-surface)] border-t border-[var(--c-line)] rounded-t-2xl p-4 pb-[max(1rem,env(safe-area-inset-bottom))] flex flex-col gap-3"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between">
-              <span className="text-sm font-semibold text-white">Comments ({comments.length})</span>
-              <button
-                type="button"
-                onClick={() => setCommentsPostId(null)}
-                aria-label="Close comments"
-                className="w-8 h-8 rounded-full flex items-center justify-center text-[var(--c-text-dim)] hover:text-[var(--c-text-strong)] cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-            <div className="flex-1 overflow-y-auto space-y-2">
-              {comments.length === 0 ? (
-                <p className="text-xs text-[var(--c-text-dim)]">No comments yet.</p>
-              ) : (
-                comments.map((m) => (
-                  <p key={m.id} className="bg-[var(--c-raised)] rounded-xl px-3 py-2 text-sm text-[var(--c-text)]">
-                    <strong className="mr-1.5">{m.authorName}</strong>
-                    {m.text}
-                  </p>
-                ))
-              )}
-            </div>
-            <div className="flex gap-2">
-              <input
-                type="text"
-                value={commentText}
-                onChange={(e) => setCommentText(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') void handleSendComment();
-                }}
-                placeholder="Write a comment"
-                className="flex-1 min-w-0 h-10 px-3.5 rounded-lg bg-[var(--c-raised)] border border-[var(--c-line-input)] text-sm text-white placeholder:text-[var(--c-text-dim)] focus:outline-none focus:border-[var(--c-accent-bright)]"
-              />
-              <button
-                type="button"
-                onClick={() => void handleSendComment()}
-                className="h-10 px-4 rounded-lg bg-[#1c7c0f] hover:bg-[#229613] text-white text-sm font-semibold cursor-pointer"
-              >
-                Send
-              </button>
-            </div>
-          </div>
-        </div>
+        <CommentsPanel
+          postId={commentsPostId}
+          post={posts.find((p) => p.id === commentsPostId)}
+          me={me}
+          profilesMap={profilesMap}
+          onOpenUser={onOpenUser}
+          onClose={() => setCommentsPostId(null)}
+        />
       )}
 
       {menuTarget && (

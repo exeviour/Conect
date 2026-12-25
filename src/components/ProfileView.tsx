@@ -737,6 +737,7 @@ export function ProfileView({
                   post={p}
                   me={me}
                   authorProfile={profilesMap[p.authorId]}
+                  profilesMap={profilesMap}
                   isSaved={savedPostIds.has(p.id)}
                   onOpenUser={onOpenUser}
                   onOpenMedia={(clickedPost, mediaIdx, originRect) => {
@@ -899,6 +900,7 @@ export function ProfileView({
                     post={p}
                     me={me}
                     authorProfile={profilesMap[p.authorId]}
+                    profilesMap={profilesMap}
                     isSaved={savedPostIds.has(p.id)}
                     onOpenUser={onOpenUser}
                     onOpenMedia={(clickedPost, mediaIdx, originRect) => {

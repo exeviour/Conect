@@ -11,6 +11,21 @@ export function formatShortDate(timestamp: number): string {
   });
 }
 
+export function formatCompactRelativeTime(timestampMs: number, nowMs = Date.now()): string {
+  if (!timestampMs || timestampMs <= 0) return '';
+  const diffSec = Math.max(0, Math.floor((nowMs - timestampMs) / 1000));
+  if (diffSec < 60) return 'Just now';
+  const diffMin = Math.floor(diffSec / 60);
+  if (diffMin < 60) return `${diffMin}m`;
+  const diffHr = Math.floor(diffMin / 60);
+  if (diffHr < 24) return `${diffHr}h`;
+  const diffDay = Math.floor(diffHr / 24);
+  if (diffDay < 7) return `${diffDay}d`;
+  const diffWk = Math.floor(diffDay / 7);
+  if (diffWk < 52) return `${diffWk}w`;
+  return `${Math.floor(diffWk / 52)}y`;
+}
+
 export function getPersonInitial(name: string): string {
   const clean = name.trim();
   return (clean[0] || '?').toUpperCase();

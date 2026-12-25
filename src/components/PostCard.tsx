@@ -1,23 +1,23 @@
 import { useEffect, useRef, useState } from 'react';
 import { Bookmark, MessageCircle, Play, Share2, ThumbsUp, Trash2 } from 'lucide-react';
-import type { CloudComment, CloudPost, MediaEntry, MediaRect, PublicProfile } from '../types';
+import type { CloudPost, MediaEntry, MediaRect, PublicProfile } from '../types';
 import {
-  addPostComment,
   deleteCloudPost,
   incrementPostShare,
   isPostLikedByUser,
-  subscribePostComments,
   toggleBookmark,
   togglePostLike,
 } from '../services/firestore';
 import { formatShortDate } from '../utils/storage';
 import { Avatar } from './Avatar';
+import { CommentsPanel } from './CommentsPanel';
 import { MediaViewer } from './MediaViewer';
 
 interface PostCardProps {
   post: CloudPost;
   me: PublicProfile;
   authorProfile?: PublicProfile;
+  profilesMap?: Record<string, PublicProfile>;
   isSaved: boolean;
   onOpenUser: (uid: string) => void;
   onOpenMedia?: (post: CloudPost, mediaIndex: number, originRect?: MediaRect) => void;
@@ -72,13 +72,12 @@ export function PostCard({
   post,
   me,
   authorProfile,
+  profilesMap,
   isSaved,
   onOpenUser,
   onOpenMedia,
 }: PostCardProps) {
   const [commentsOpen, setCommentsOpen] = useState(false);
-  const [comments, setComments] = useState<CloudComment[]>([]);
-  const [commentText, setCommentText] = useState('');
   const [feedback, setFeedback] = useState('');
   const [slideIdx, setSlideIdx] = useState(0);
   const [viewerState, setViewerState] = useState<{ index: number; rect?: MediaRect } | null>(null);
@@ -105,11 +104,6 @@ export function PostCard({
       active = false;
     };
   }, [post.id, me.uid]);
-
-  useEffect(() => {
-    if (!commentsOpen) return;
-    return subscribePostComments(post.id, setComments);
-  }, [commentsOpen, post.id]);
 
   useEffect(() => {
     if (expanded) return;
@@ -165,17 +159,6 @@ export function PostCard({
       setFeedback('Text copied. Paste it to share.');
     } catch {
       setFeedback('Could not copy on this device.');
-    }
-  };
-
-  const handleSendComment = async () => {
-    const t = commentText.trim();
-    if (!t) return;
-    setCommentText('');
-    try {
-      await addPostComment(post.id, me, t);
-    } catch {
-      setFeedback('Could not send comment.');
     }
   };
 
@@ -342,44 +325,14 @@ export function PostCard({
       {feedback && <p className="mt-1.5 px-3.5 sm:px-4 text-xs text-[var(--c-accent-text)]">{feedback}</p>}
 
       {commentsOpen && (
-        <div className="mt-3 pt-2.5 px-3.5 sm:px-4 border-t border-[var(--c-line)]/60 space-y-2">
-          {comments.length === 0 ? (
-            <p className="text-xs text-[var(--c-text-dim)]">No comments yet.</p>
-          ) : (
-            comments.map((m) => (
-              <div key={m.id} className="bg-[var(--c-raised)] rounded-xl px-3 py-2 text-sm text-[var(--c-text)]">
-                <button
-                  type="button"
-                  onClick={() => onOpenUser(m.authorId)}
-                  className="font-semibold hover:underline cursor-pointer mr-1"
-                >
-                  {m.authorName}
-                </button>
-                <span className="text-[var(--c-text-soft)]">{m.text}</span>
-              </div>
-            ))
-          )}
-          <div className="flex items-center gap-2 pt-1">
-            <input
-              type="text"
-              value={commentText}
-              onChange={(e) => setCommentText(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') void handleSendComment();
-              }}
-              placeholder="Write a comment"
-              aria-label="Write a comment"
-              className="flex-1 min-w-0 h-10 px-3.5 rounded-lg bg-[var(--c-raised)] border border-[var(--c-line-input)] text-sm text-[var(--c-text)] placeholder:text-[var(--c-text-dim)] focus:outline-none focus:border-[var(--c-accent-bright)]"
-            />
-            <button
-              type="button"
-              onClick={() => void handleSendComment()}
-              className="h-10 px-4 rounded-lg bg-[#1c7c0f] hover:bg-[#229613] text-white text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0"
-            >
-              Send
-            </button>
-          </div>
-        </div>
+        <CommentsPanel
+          postId={post.id}
+          post={post}
+          me={me}
+          profilesMap={profilesMap || (authorProfile ? { [post.authorId]: authorProfile } : undefined)}
+          onOpenUser={onOpenUser}
+          onClose={() => setCommentsOpen(false)}
+        />
       )}
 
       {viewerState !== null && (
@@ -389,7 +342,7 @@ export function PostCard({
           initialIndex={viewerState.index}
           originRect={viewerState.rect}
           me={me}
-          profilesMap={authorProfile ? { [post.authorId]: authorProfile } : {}}
+          profilesMap={profilesMap || (authorProfile ? { [post.authorId]: authorProfile } : {})}
           savedPostIds={isSaved ? new Set([post.id]) : new Set()}
           onClose={() => setViewerState(null)}
           onOpenUser={onOpenUser}

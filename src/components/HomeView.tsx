@@ -221,6 +221,7 @@ export function HomeView({
               post={post}
               me={me}
               authorProfile={profilesMap[post.authorId]}
+              profilesMap={profilesMap}
               isSaved={savedPostIds.has(post.id)}
               onOpenUser={onOpenUser}
               onOpenMedia={(clickedPost, mediaIdx, originRect) => {

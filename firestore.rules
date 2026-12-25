@@ -191,11 +191,18 @@ service cloud.firestore {
 
     function isValidComment(data) {
       return data.keys().hasAll(['authorId', 'authorName', 'text', 'createdAt'])
-        && data.keys().hasOnly(['authorId', 'authorName', 'authorAvatar', 'text', 'createdAt'])
+        && data.keys().hasOnly([
+          'authorId', 'authorName', 'authorAvatar', 'text',
+          'parentId', 'replyToAuthorId', 'replyToAuthorName', 'likesCount', 'createdAt'
+        ])
         && data.authorId is string && isValidId(data.authorId)
         && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 80
         && optStr(data, 'authorAvatar', 350000)
         && data.text is string && data.text.size() >= 1 && data.text.size() <= 1000
+        && (!('parentId' in data) || isValidId(data.parentId))
+        && (!('replyToAuthorId' in data) || isValidId(data.replyToAuthorId))
+        && optStr(data, 'replyToAuthorName', 80)
+        && (!('likesCount' in data) || (data.likesCount is int && data.likesCount >= 0))
         && data.createdAt is timestamp;
     }
 
@@ -568,15 +575,67 @@ service cloud.firestore {
           && isValidId(commentId)
           && isValidComment(incoming())
           && incoming().authorId == request.auth.uid
+          && (!('likesCount' in incoming()) || incoming().likesCount == 0)
           && incoming().createdAt == request.time
           && exists(/databases/$(database)/documents/posts/$(postId))
           && getAfter(/databases/$(database)/documents/posts/$(postId)).data.commentsCount
              == get(/databases/$(database)/documents/posts/$(postId)).data.commentsCount + 1;
-        allow update: if false;
+        allow update: if isVerified()
+          && isValidId(postId)
+          && isValidId(commentId)
+          && isValidComment(incoming())
+          && incoming().authorId == existing().authorId
+          && incoming().authorName == existing().authorName
+          && incoming().text == existing().text
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly(['likesCount'])
+          && (
+            // Action: Atomic comment like (+1 with like doc created)
+            (incoming().likesCount == (('likesCount' in existing()) ? existing().likesCount : 0) + 1
+              && !exists(/databases/$(database)/documents/posts/$(postId)/comments/$(commentId)/likes/$(request.auth.uid))
+              && existsAfter(/databases/$(database)/documents/posts/$(postId)/comments/$(commentId)/likes/$(request.auth.uid)))
+            ||
+            // Action: Atomic comment unlike (-1 with like doc deleted)
+            (('likesCount' in existing())
+              && existing().likesCount > 0
+              && incoming().likesCount == existing().likesCount - 1
+              && exists(/databases/$(database)/documents/posts/$(postId)/comments/$(commentId)/likes/$(request.auth.uid))
+              && !existsAfter(/databases/$(database)/documents/posts/$(postId)/comments/$(commentId)/likes/$(request.auth.uid)))
+          );
         allow delete: if isVerified()
           && isValidId(postId)
           && isValidId(commentId)
           && existing().authorId == request.auth.uid;
+
+        match /likes/{userId} {
+          allow get: if isSignedIn()
+            && isValidId(postId)
+            && isValidId(commentId)
+            && isValidId(userId)
+            && userId == request.auth.uid;
+          allow list: if isSignedIn() && existing().userId == request.auth.uid;
+          allow create: if isVerified()
+            && isValidId(postId)
+            && isValidId(commentId)
+            && isValidId(userId)
+            && request.auth.uid == userId
+            && isValidPostLike(incoming(), userId)
+            && incoming().createdAt == request.time
+            && exists(/databases/$(database)/documents/posts/$(postId)/comments/$(commentId))
+            && getAfter(/databases/$(database)/documents/posts/$(postId)/comments/$(commentId)).data.likesCount
+               == (('likesCount' in get(/databases/$(database)/documents/posts/$(postId)/comments/$(commentId)).data)
+                    ? get(/databases/$(database)/documents/posts/$(postId)/comments/$(commentId)).data.likesCount
+                    : 0) + 1;
+          allow update: if false;
+          allow delete: if isVerified()
+            && isValidId(postId)
+            && isValidId(commentId)
+            && isValidId(userId)
+            && request.auth.uid == userId
+            && exists(/databases/$(database)/documents/posts/$(postId)/comments/$(commentId))
+            && getAfter(/databases/$(database)/documents/posts/$(postId)/comments/$(commentId)).data.likesCount
+               == get(/databases/$(database)/documents/posts/$(postId)/comments/$(commentId)).data.likesCount - 1;
+        }
       }
     }
 

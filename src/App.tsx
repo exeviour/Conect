@@ -66,6 +66,7 @@ import { PWAInstallButton } from './components/PWAInstallButton';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { useNotifications } from './hooks/useNotifications';
 import { usePullToRefresh } from './hooks/usePullToRefresh';
+import { consumeTopOverlayBack } from './utils/overlayBack';
 
 const LAST_SEEN_KEY = 'conect_last_seen_conv';
 const NAV_STATE_KEY = 'conect_nav_v1';
@@ -263,6 +264,7 @@ export default function App() {
   // Keep Android/browser Back button navigating cleanly back instead of closing the app
   useEffect(() => {
     const handlePopState = () => {
+      if (consumeTopOverlayBack()) return;
       const s = navStateRef.current;
       if (s.mediaViewer) {
         fromPopStateRef.current = true;

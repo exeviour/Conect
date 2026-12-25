@@ -332,7 +332,7 @@
     },
     "Comment": {
       "title": "Comment",
-      "description": "Comment under a post or reel, synchronized atomically with commentsCount.",
+      "description": "Comment or threaded reply under a post or reel, synchronized atomically with commentsCount.",
       "type": "object",
       "properties": {
         "authorId": {
@@ -355,12 +355,49 @@
           "minLength": 1,
           "maxLength": 1000
         },
+        "parentId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "replyToAuthorId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "replyToAuthorName": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "likesCount": {
+          "type": "integer"
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time"
         }
       },
       "required": ["authorId", "authorName", "text", "createdAt"]
+    },
+    "CommentLike": {
+      "title": "CommentLike",
+      "description": "One document per user liking a comment, synchronized atomically with comment likesCount.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["userId", "createdAt"]
     },
     "Listing": {
       "title": "Listing",
@@ -869,7 +906,11 @@
     },
     "/posts/{postId}/comments/{commentId}": {
       "schema": { "$ref": "#/entities/Comment" },
-      "description": "Comments under posts and reels."
+      "description": "Comments and threaded replies under posts and reels."
+    },
+    "/posts/{postId}/comments/{commentId}/likes/{userId}": {
+      "schema": { "$ref": "#/entities/CommentLike" },
+      "description": "Per-user like marker synchronized atomically with comment likesCount."
     },
     "/listings/{listingId}": {
       "schema": { "$ref": "#/entities/Listing" },

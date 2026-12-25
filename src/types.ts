@@ -29,12 +29,22 @@ export interface CloudPost {
   updatedAtMs: number;
 }
 
+export interface CommentReplyTarget {
+  parentId: string;
+  replyToAuthorId: string;
+  replyToAuthorName: string;
+}
+
 export interface CloudComment {
   id: string;
   authorId: string;
   authorName: string;
   authorAvatar?: string;
   text: string;
+  parentId?: string;
+  replyToAuthorId?: string;
+  replyToAuthorName?: string;
+  likesCount?: number;
   createdAtMs: number;
 }
 

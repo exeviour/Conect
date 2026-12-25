@@ -12,15 +12,13 @@ import {
   Volume2,
   VolumeX,
 } from 'lucide-react';
-import type { CloudComment, CloudPost, MediaEntry, PublicProfile } from '../types';
+import type { CloudPost, MediaEntry, PublicProfile } from '../types';
 import {
-  addPostComment,
   createCloudPost,
   deleteCloudPost,
   incrementPostShare,
   isPostLikedByUser,
   submitContentReport,
-  subscribePostComments,
   toggleBookmark,
   togglePostLike,
 } from '../services/firestore';
@@ -28,6 +26,7 @@ import { downloadRemoteMedia, uploadMediaFile } from '../services/media';
 import { getFriendlyError } from '../lib/firebase';
 import { usePullToRefresh } from '../hooks/usePullToRefresh';
 import { Avatar } from './Avatar';
+import { CommentsPanel } from './CommentsPanel';
 import { MediaMenuSheet } from './MediaViewer';
 
 interface ReelsViewProps {
@@ -59,8 +58,6 @@ export function ReelsView({
 }: ReelsViewProps) {
   const [muted, setMuted] = useState(true);
   const [openCommentsPostId, setOpenCommentsPostId] = useState<string | null>(null);
-  const [comments, setComments] = useState<CloudComment[]>([]);
-  const [commentText, setCommentText] = useState('');
   const [notice, setNotice] = useState('');
   const [uploading, setUploading] = useState(false);
   const [confirmDeleteKey, setConfirmDeleteKey] = useState<string | null>(null);
@@ -111,11 +108,6 @@ export function ReelsView({
       active = false;
     };
   }, [reels.length, me.uid]);
-
-  useEffect(() => {
-    if (!openCommentsPostId) return;
-    return subscribePostComments(openCommentsPostId, setComments);
-  }, [openCommentsPostId]);
 
   useEffect(() => {
     const container = containerRef.current;
@@ -178,17 +170,6 @@ export function ReelsView({
       await togglePostLike(postId, me.uid, prev);
     } catch {
       setLikedMap((m) => ({ ...m, [postId]: prev }));
-    }
-  };
-
-  const handleCommentSend = async (postId: string) => {
-    const t = commentText.trim();
-    if (!t) return;
-    setCommentText('');
-    try {
-      await addPostComment(postId, me, t);
-    } catch {
-      setNotice('Could not send comment.');
     }
   };
 
@@ -425,63 +406,23 @@ export function ReelsView({
                 {entry.post.text && (
                   <p className="text-sm leading-snug line-clamp-2">{entry.post.text}</p>
                 )}
-                {notice && <p className="text-xs text-[#ffe9a0]">{notice}</p>}
+              {notice && <p className="text-xs text-[#ffe9a0]">{notice}</p>}
               </div>
-
-              {commentsOpen && (
-                <div className="absolute inset-x-0 bottom-0 max-h-[60%] bg-[#202124] rounded-t-2xl p-4 flex flex-col gap-3 border-t border-[#34373c]">
-                  <div className="flex items-center justify-between">
-                    <span className="text-sm font-semibold text-white">
-                      Comments ({comments.length})
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => setOpenCommentsPostId(null)}
-                      className="text-xs text-[#9aa0a6] hover:text-white cursor-pointer"
-                    >
-                      Close
-                    </button>
-                  </div>
-                  <div className="flex-1 overflow-y-auto space-y-2">
-                    {comments.length === 0 ? (
-                      <p className="text-xs text-[#9aa0a6]">No comments yet.</p>
-                    ) : (
-                      comments.map((m) => (
-                        <p
-                          key={m.id}
-                          className="bg-[#2a2c30] rounded-xl px-3 py-2 text-sm text-[#e8e9eb]"
-                        >
-                          <strong className="mr-1.5">{m.authorName}</strong>
-                          {m.text}
-                        </p>
-                      ))
-                    )}
-                  </div>
-                  <div className="flex gap-2">
-                    <input
-                      type="text"
-                      value={commentText}
-                      onChange={(e) => setCommentText(e.target.value)}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter') void handleCommentSend(entry.post.id);
-                      }}
-                      placeholder="Write a comment"
-                      className="flex-1 min-w-0 h-10 px-3.5 rounded-lg bg-[#2a2c30] border border-[#3d4147] text-sm text-white placeholder:text-[#9aa0a6] focus:outline-none focus:border-[#6cc85a]"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => void handleCommentSend(entry.post.id)}
-                      className="h-10 px-4 rounded-lg bg-[#1c7c0f] hover:bg-[#229613] text-white text-sm font-semibold cursor-pointer"
-                    >
-                      Send
-                    </button>
-                  </div>
-                </div>
-              )}
             </div>
           );
         })}
       </div>
+
+      {openCommentsPostId && (
+        <CommentsPanel
+          postId={openCommentsPostId}
+          post={reels.find((r) => r.post.id === openCommentsPostId)?.post}
+          me={me}
+          profilesMap={profilesMap}
+          onOpenUser={onOpenUser}
+          onClose={() => setOpenCommentsPostId(null)}
+        />
+      )}
 
       <input
         ref={fileRef}

@@ -27,6 +27,7 @@ import type {
   CloudListing,
   CloudMessage,
   CloudPost,
+  CommentReplyTarget,
   Conversation,
   Friendship,
   GroupChat,
@@ -740,7 +741,7 @@ export function subscribePostComments(
   cb: (comments: CloudComment[]) => void
 ): Unsubscribe {
   const path = `posts/${postId}/comments`;
-  const q = query(collection(db, path), orderBy('createdAt', 'asc'), limit(100));
+  const q = query(collection(db, path), orderBy('createdAt', 'asc'), limit(150));
   return onSnapshot(
     q,
     (snap) => {
@@ -752,6 +753,16 @@ export function subscribePostComments(
           authorName: String(data.authorName || 'User'),
           authorAvatar: typeof data.authorAvatar === 'string' ? data.authorAvatar : '',
           text: String(data.text || ''),
+          parentId: typeof data.parentId === 'string' && data.parentId ? data.parentId : undefined,
+          replyToAuthorId:
+            typeof data.replyToAuthorId === 'string' && data.replyToAuthorId
+              ? data.replyToAuthorId
+              : undefined,
+          replyToAuthorName:
+            typeof data.replyToAuthorName === 'string' && data.replyToAuthorName
+              ? data.replyToAuthorName
+              : undefined,
+          likesCount: typeof data.likesCount === 'number' && data.likesCount >= 0 ? data.likesCount : 0,
           createdAtMs: tsToMs(data.createdAt),
         };
       });
@@ -764,19 +775,31 @@ export function subscribePostComments(
 export async function addPostComment(
   postId: string,
   author: PublicProfile,
-  text: string
+  text: string,
+  replyTo?: CommentReplyTarget | null
 ): Promise<void> {
   const commentId = makeDocId('cmt');
   const path = `posts/${postId}/comments/${commentId}`;
   try {
     const batch = writeBatch(db);
-    batch.set(doc(db, 'posts', postId, 'comments', commentId), {
+    const payload: Record<string, unknown> = {
       authorId: author.uid,
       authorName: clip(author.displayName, LIMITS.displayName),
       authorAvatar: clip(author.avatarUrl || '', LIMITS.mediaUrl),
       text: clip(text.trim(), LIMITS.commentText),
+      likesCount: 0,
       createdAt: serverTimestamp(),
-    });
+    };
+    if (replyTo && replyTo.parentId) {
+      payload.parentId = clip(replyTo.parentId, LIMITS.id);
+      if (replyTo.replyToAuthorId) {
+        payload.replyToAuthorId = clip(replyTo.replyToAuthorId, LIMITS.id);
+      }
+      if (replyTo.replyToAuthorName) {
+        payload.replyToAuthorName = clip(replyTo.replyToAuthorName, LIMITS.displayName);
+      }
+    }
+    batch.set(doc(db, 'posts', postId, 'comments', commentId), payload);
     batch.update(doc(db, 'posts', postId), {
       commentsCount: increment(1),
       updatedAt: serverTimestamp(),
@@ -784,6 +807,51 @@ export async function addPostComment(
     await batch.commit();
   } catch (err) {
     handleFirestoreError(err, OperationType.CREATE, path);
+  }
+}
+
+export async function isCommentLikedByUser(
+  postId: string,
+  commentId: string,
+  uid: string
+): Promise<boolean> {
+  const path = `posts/${postId}/comments/${commentId}/likes/${uid}`;
+  try {
+    const snap = await getDoc(doc(db, 'posts', postId, 'comments', commentId, 'likes', uid));
+    return snap.exists();
+  } catch {
+    return false;
+  }
+}
+
+export async function toggleCommentLike(
+  postId: string,
+  commentId: string,
+  uid: string,
+  currentlyLiked: boolean
+): Promise<void> {
+  const path = `posts/${postId}/comments/${commentId}/likes/${uid}`;
+  try {
+    const batch = writeBatch(db);
+    const likeRef = doc(db, 'posts', postId, 'comments', commentId, 'likes', uid);
+    const commentRef = doc(db, 'posts', postId, 'comments', commentId);
+    if (currentlyLiked) {
+      batch.delete(likeRef);
+      batch.update(commentRef, {
+        likesCount: increment(-1),
+      });
+    } else {
+      batch.set(likeRef, {
+        userId: uid,
+        createdAt: serverTimestamp(),
+      });
+      batch.update(commentRef, {
+        likesCount: increment(1),
+      });
+    }
+    await batch.commit();
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, path);
   }
 }
 
