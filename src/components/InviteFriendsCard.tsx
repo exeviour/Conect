@@ -9,6 +9,7 @@ import {
   Share2,
   X,
 } from 'lucide-react';
+import { getPublicAppOrigin } from '../utils/storage';
 
 interface PickedContact {
   name: string;
@@ -76,10 +77,9 @@ export function InviteFriendsCard({ senderName }: InviteFriendsCardProps) {
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [pickedContacts, setPickedContacts] = useState<PickedContact[]>([]);
 
-  const inviteUrl =
-    typeof window !== 'undefined' ? window.location.origin : 'https://conect.app';
+  const inviteUrl = getPublicAppOrigin();
   const shortInviteText = `Join me (${senderName}) on Conect — chat, share stories, and connect with friends!`;
-  const fullInviteMessage = `${shortInviteText} ${inviteUrl}`;
+  const fullInviteMessage = `${shortInviteText}\n${inviteUrl}`;
 
   const copyInviteText = async (feedback?: string) => {
     try {

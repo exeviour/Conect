@@ -129,3 +129,18 @@ export function getMessageTickStatus(params: {
   return 'sent';
 }
 
+export const PUBLIC_APP_ORIGIN = 'https://conect-phi.vercel.app';
+
+export function getPublicAppOrigin(): string {
+  if (typeof window === 'undefined') return PUBLIC_APP_ORIGIN;
+  const host = window.location.hostname.toLowerCase();
+  if (
+    !host ||
+    host === 'localhost' ||
+    host === '127.0.0.1' ||
+    host.endsWith('.run.app')
+  ) {
+    return PUBLIC_APP_ORIGIN;
+  }
+  return window.location.origin;
+}

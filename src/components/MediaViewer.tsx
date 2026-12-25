@@ -22,6 +22,7 @@ import {
   togglePostLike,
 } from '../services/firestore';
 import { downloadRemoteMedia } from '../services/media';
+import { getPublicAppOrigin } from '../utils/storage';
 
 interface MediaMenuSheetProps {
   isVideo: boolean;
@@ -565,7 +566,7 @@ export function MediaViewer({
       if (navigator.share) {
         await navigator.share({
           text: shareText,
-          url: activeMedia?.url?.startsWith('http') ? activeMedia.url : window.location.origin,
+          url: activeMedia?.url?.startsWith('http') ? activeMedia.url : getPublicAppOrigin(),
         });
         void incrementPostShare(post.id);
         return;

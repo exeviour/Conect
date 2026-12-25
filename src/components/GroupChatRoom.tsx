@@ -42,6 +42,7 @@ import {
   formatChatDayLabel,
   formatTimeHHMM,
   getDayKey,
+  getPublicAppOrigin,
   isProfileOnline,
 } from '../utils/storage';
 import { Avatar } from './Avatar';
@@ -130,10 +131,7 @@ export function GroupChatRoom({
   };
 
   const isCreator = group.creatorId === me.uid;
-  const inviteLink =
-    typeof window !== 'undefined'
-      ? `${window.location.origin}/?joinGroup=${group.id}`
-      : `https://conect.app/?joinGroup=${group.id}`;
+  const inviteLink = `${getPublicAppOrigin()}/?joinGroup=${group.id}`;
 
   useEffect(() => {
     setEditName(group.name);
