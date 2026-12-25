@@ -3,7 +3,6 @@ import { Bookmark, MessageCircle, Play, Share2, ThumbsUp, Trash2 } from 'lucide-
 import type { CloudPost, MediaEntry, MediaRect, PublicProfile } from '../types';
 import {
   deleteCloudPost,
-  incrementPostShare,
   isPostLikedByUser,
   toggleBookmark,
   togglePostLike,
@@ -12,6 +11,7 @@ import { formatShortDate } from '../utils/storage';
 import { Avatar } from './Avatar';
 import { CommentsPanel } from './CommentsPanel';
 import { MediaViewer } from './MediaViewer';
+import { ShareSheet } from './ShareSheet';
 
 interface PostCardProps {
   post: CloudPost;
@@ -78,6 +78,7 @@ export function PostCard({
   onOpenMedia,
 }: PostCardProps) {
   const [commentsOpen, setCommentsOpen] = useState(false);
+  const [shareOpen, setShareOpen] = useState(false);
   const [feedback, setFeedback] = useState('');
   const [slideIdx, setSlideIdx] = useState(0);
   const [viewerState, setViewerState] = useState<{ index: number; rect?: MediaRect } | null>(null);
@@ -152,15 +153,9 @@ export function PostCard({
     }
   };
 
-  const handleShare = async () => {
-    try {
-      await navigator.clipboard.writeText(`${authorName} on Conect: ${rawText || 'shared a post'}`);
-      void incrementPostShare(post.id);
-      setFeedback('Text copied. Paste it to share.');
-    } catch {
-      setFeedback('Could not copy on this device.');
-    }
-  };
+  const sharedFromName =
+    (post.sharedFromAuthorId && profilesMap?.[post.sharedFromAuthorId]?.displayName) ||
+    post.sharedFromAuthorName;
 
   const handleDelete = async () => {
     if (!confirmDelete) {
@@ -195,7 +190,24 @@ export function PostCard({
             >
               {authorName}
             </button>
-            <p className="text-xs text-[var(--c-text-dim)]">{formatShortDate(post.createdAtMs)}</p>
+            <p className="text-xs text-[var(--c-text-dim)] truncate">
+              <span>{formatShortDate(post.createdAtMs)}</span>
+              {sharedFromName && (
+                <>
+                  <span aria-hidden="true"> · </span>
+                  <span>Shared from </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (post.sharedFromAuthorId) onOpenUser(post.sharedFromAuthorId);
+                    }}
+                    className="font-semibold text-[var(--c-text-muted)] hover:underline cursor-pointer"
+                  >
+                    {sharedFromName}
+                  </button>
+                </>
+              )}
+            </p>
           </div>
         </div>
 
@@ -300,7 +312,7 @@ export function PostCard({
 
         <button
           type="button"
-          onClick={() => void handleShare()}
+          onClick={() => setShareOpen(true)}
           aria-label="Share"
           title="Share"
           className="flex items-center gap-1.5 min-h-[40px] px-3 rounded-lg text-sm font-medium text-[var(--c-text-muted)] hover:bg-[var(--c-raised)] transition-colors cursor-pointer"
@@ -332,6 +344,17 @@ export function PostCard({
           profilesMap={profilesMap || (authorProfile ? { [post.authorId]: authorProfile } : undefined)}
           onOpenUser={onOpenUser}
           onClose={() => setCommentsOpen(false)}
+        />
+      )}
+
+      {shareOpen && (
+        <ShareSheet
+          post={post}
+          authorName={authorName}
+          authorAvatar={authorAvatar}
+          me={me}
+          onClose={() => setShareOpen(false)}
+          onSharedFeedback={(msg) => setFeedback(msg)}
         />
       )}
 

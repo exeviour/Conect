@@ -289,6 +289,26 @@
         "sharesCount": {
           "type": "integer"
         },
+        "sharedFromPostId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "sharedFromAuthorId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "sharedFromAuthorName": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "sharedFromAuthorAvatar": {
+          "type": "string",
+          "maxLength": 350000
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time"

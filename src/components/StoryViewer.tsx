@@ -280,6 +280,39 @@ export function StoryViewer({
                 )}
               </>
             )}
+
+            {(slide.post.text || slide.post.sharedFromAuthorName) && (
+              <div
+                className={`pointer-events-none absolute inset-x-0 bg-gradient-to-t from-black/85 via-black/45 to-transparent px-4 pt-10 pb-3 ${
+                  slide.media.type === 'video' ? 'bottom-12' : 'bottom-0'
+                }`}
+              >
+                {slide.post.sharedFromAuthorName && (
+                  <p className="text-[11px] text-white/80 mb-1">
+                    Shared from{' '}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (slide.post.sharedFromAuthorId) {
+                          onClose();
+                          onOpenUser(slide.post.sharedFromAuthorId);
+                        }
+                      }}
+                      className="pointer-events-auto font-semibold text-white hover:underline cursor-pointer"
+                    >
+                      {(slide.post.sharedFromAuthorId &&
+                        profilesMap[slide.post.sharedFromAuthorId]?.displayName) ||
+                        slide.post.sharedFromAuthorName}
+                    </button>
+                  </p>
+                )}
+                {slide.post.text && (
+                  <p className="text-sm leading-snug text-white whitespace-pre-wrap break-words line-clamp-6 drop-shadow">
+                    {slide.post.text}
+                  </p>
+                )}
+              </div>
+            )}
           </div>
         ))}
       </div>

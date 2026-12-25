@@ -38,6 +38,7 @@ import type {
   PrivateUserInfo,
   PublicProfile,
   SdpPayload,
+  SharedFromRef,
 } from '../types';
 import { LIMITS, clip, makeDocId, makePairId } from './validation';
 import { sendPushAlert } from './push';
@@ -119,6 +120,10 @@ function mapPost(data: Record<string, unknown>, id: string): CloudPost {
     likesCount: typeof data.likesCount === 'number' ? data.likesCount : 0,
     commentsCount: typeof data.commentsCount === 'number' ? data.commentsCount : 0,
     sharesCount: typeof data.sharesCount === 'number' ? data.sharesCount : 0,
+    sharedFromPostId: typeof data.sharedFromPostId === 'string' ? data.sharedFromPostId : undefined,
+    sharedFromAuthorId: typeof data.sharedFromAuthorId === 'string' ? data.sharedFromAuthorId : undefined,
+    sharedFromAuthorName: typeof data.sharedFromAuthorName === 'string' ? data.sharedFromAuthorName : undefined,
+    sharedFromAuthorAvatar: typeof data.sharedFromAuthorAvatar === 'string' ? data.sharedFromAuthorAvatar : undefined,
     createdAtMs: tsToMs(data.createdAt),
     updatedAtMs: tsToMs(data.updatedAt),
   };
@@ -656,12 +661,13 @@ export async function createCloudPost(params: {
   kind: PostKind;
   text: string;
   media: MediaEntry[];
+  sharedFrom?: SharedFromRef;
 }): Promise<string> {
   const postId = makeDocId('post');
   const path = `posts/${postId}`;
   try {
     await waitForInFlightEnsure(params.author.uid);
-    await setDoc(doc(db, 'posts', postId), {
+    const payload: Record<string, unknown> = {
       authorId: params.author.uid,
       authorName: clip(params.author.displayName, LIMITS.displayName),
       authorAvatar: clip(params.author.avatarUrl || '', LIMITS.mediaUrl),
@@ -678,7 +684,16 @@ export async function createCloudPost(params: {
       sharesCount: 0,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
-    });
+    };
+    if (params.sharedFrom) {
+      payload.sharedFromPostId = clip(params.sharedFrom.postId, LIMITS.id);
+      payload.sharedFromAuthorId = clip(params.sharedFrom.authorId, LIMITS.id);
+      payload.sharedFromAuthorName = clip(params.sharedFrom.authorName, LIMITS.displayName);
+      if (params.sharedFrom.authorAvatar) {
+        payload.sharedFromAuthorAvatar = clip(params.sharedFrom.authorAvatar, LIMITS.mediaUrl);
+      }
+    }
+    await setDoc(doc(db, 'posts', postId), payload);
     return postId;
   } catch (err) {
     handleFirestoreError(err, OperationType.CREATE, path);

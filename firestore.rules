@@ -166,7 +166,9 @@ service cloud.firestore {
         ])
         && data.keys().hasOnly([
           'authorId', 'authorName', 'authorAvatar', 'kind', 'visibility', 'text', 'media',
-          'likesCount', 'commentsCount', 'sharesCount', 'createdAt', 'updatedAt'
+          'likesCount', 'commentsCount', 'sharesCount',
+          'sharedFromPostId', 'sharedFromAuthorId', 'sharedFromAuthorName', 'sharedFromAuthorAvatar',
+          'createdAt', 'updatedAt'
         ])
         && data.authorId is string && isValidId(data.authorId)
         && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 80
@@ -178,6 +180,10 @@ service cloud.firestore {
         && data.likesCount is int && data.likesCount >= 0
         && data.commentsCount is int && data.commentsCount >= 0
         && data.sharesCount is int && data.sharesCount >= 0
+        && (!('sharedFromPostId' in data) || isValidId(data.sharedFromPostId))
+        && (!('sharedFromAuthorId' in data) || isValidId(data.sharedFromAuthorId))
+        && optStr(data, 'sharedFromAuthorName', 80)
+        && optStr(data, 'sharedFromAuthorAvatar', 350000)
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }

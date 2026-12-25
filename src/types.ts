@@ -13,6 +13,13 @@ export interface MediaRect {
 
 export type PostKind = 'post' | 'story' | 'highlight' | 'reel';
 
+export interface SharedFromRef {
+  postId: string;
+  authorId: string;
+  authorName: string;
+  authorAvatar?: string;
+}
+
 export interface CloudPost {
   id: string;
   authorId: string;
@@ -25,6 +32,10 @@ export interface CloudPost {
   likesCount: number;
   commentsCount: number;
   sharesCount: number;
+  sharedFromPostId?: string;
+  sharedFromAuthorId?: string;
+  sharedFromAuthorName?: string;
+  sharedFromAuthorAvatar?: string;
   createdAtMs: number;
   updatedAtMs: number;
 }
