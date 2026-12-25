@@ -10,6 +10,7 @@ import {
   RefreshCw,
   ShoppingBag,
   User as UserIcon,
+  UsersRound,
   X,
 } from 'lucide-react';
 import type {
@@ -20,6 +21,7 @@ import type {
   CloudPost,
   Conversation,
   Friendship,
+  GroupChat,
   MediaRect,
   PublicProfile,
   TabId,
@@ -31,15 +33,19 @@ import {
   fetchCallsOnce,
   fetchConversationsOnce,
   fetchFriendshipsOnce,
+  fetchGroupById,
+  fetchGroupsOnce,
   fetchListingsOnce,
   fetchPostsOnce,
   fetchProfilesOnce,
+  joinGroupByInvite,
   markConversationReceipt,
   sendChatMessage,
   subscribeBookmarks,
   subscribeCalls,
   subscribeConversations,
   subscribeFriendships,
+  subscribeGroups,
   subscribeListings,
   subscribePosts,
   subscribeProfiles,
@@ -86,12 +92,19 @@ function loadSavedNavState(): {
   activeTab: TabId;
   chatViewMode: ChatViewMode;
   openPeerUid: string;
+  openGroupId: string;
   viewUserUid: string | null;
 } {
   try {
     const raw = sessionStorage.getItem(NAV_STATE_KEY);
     if (!raw) {
-      return { activeTab: 'home', chatViewMode: 'Messages', openPeerUid: '', viewUserUid: null };
+      return {
+        activeTab: 'home',
+        chatViewMode: 'Messages',
+        openPeerUid: '',
+        openGroupId: '',
+        viewUserUid: null,
+      };
     }
     const parsed = JSON.parse(raw) as Record<string, unknown>;
     const tab = parsed.activeTab;
@@ -106,15 +119,24 @@ function loadSavedNavState(): {
         : 'home';
     const cvm = parsed.chatViewMode;
     const validCvm: ChatViewMode =
-      cvm === 'Messages' || cvm === 'Friends' || cvm === 'Calls' ? cvm : 'Messages';
+      cvm === 'Messages' || cvm === 'Friends' || cvm === 'Calls' || cvm === 'Group'
+        ? cvm
+        : 'Messages';
     return {
       activeTab: validTab,
       chatViewMode: validCvm,
       openPeerUid: typeof parsed.openPeerUid === 'string' ? parsed.openPeerUid : '',
+      openGroupId: typeof parsed.openGroupId === 'string' ? parsed.openGroupId : '',
       viewUserUid: typeof parsed.viewUserUid === 'string' ? parsed.viewUserUid : null,
     };
   } catch {
-    return { activeTab: 'home', chatViewMode: 'Messages', openPeerUid: '', viewUserUid: null };
+    return {
+      activeTab: 'home',
+      chatViewMode: 'Messages',
+      openPeerUid: '',
+      openGroupId: '',
+      viewUserUid: null,
+    };
   }
 }
 
@@ -136,6 +158,7 @@ export default function App() {
   const [listings, setListings] = useState<CloudListing[]>([]);
   const [friendships, setFriendships] = useState<Friendship[]>([]);
   const [conversations, setConversations] = useState<Conversation[]>([]);
+  const [groups, setGroups] = useState<GroupChat[]>([]);
   const [calls, setCalls] = useState<CloudCall[]>([]);
   const [bookmarks, setBookmarks] = useState<Bookmark[]>([]);
 
@@ -143,6 +166,7 @@ export default function App() {
   const [activeTab, setActiveTab] = useState<TabId>(initialNav.activeTab);
   const [chatViewMode, setChatViewMode] = useState<ChatViewMode>(initialNav.chatViewMode);
   const [openPeerUid, setOpenPeerUid] = useState(initialNav.openPeerUid);
+  const [openGroupId, setOpenGroupId] = useState(initialNav.openGroupId);
   const [viewUserUid, setViewUserUid] = useState<string | null>(initialNav.viewUserUid);
   const [comingSoon, setComingSoon] = useState<{ name: string; backTab: TabId } | null>(null);
   const [storyViewer, setStoryViewer] = useState<{ items: CloudPost[]; index: number } | null>(
@@ -160,6 +184,17 @@ export default function App() {
   const [refreshingSection, setRefreshingSection] = useState(false);
   const [chatRefreshTick, setChatRefreshTick] = useState(0);
   const [reelsScrollTopTick, setReelsScrollTopTick] = useState(0);
+  const [pendingGroupInviteId, setPendingGroupInviteId] = useState<string>(() => {
+    try {
+      return new URLSearchParams(window.location.search).get('joinGroup')?.trim() || '';
+    } catch {
+      return '';
+    }
+  });
+  const [pendingGroupInvite, setPendingGroupInvite] = useState<GroupChat | null>(null);
+  const [loadingGroupInvite, setLoadingGroupInvite] = useState(false);
+  const [joiningGroupInvite, setJoiningGroupInvite] = useState(false);
+  const [groupInviteError, setGroupInviteError] = useState('');
 
   const {
     enabled: notificationsEnabled,
@@ -169,11 +204,13 @@ export default function App() {
   } = useNotifications(fbUser?.uid);
 
   const seenConvMsRef = useRef<Map<string, number>>(new Map());
+  const seenGroupMsRef = useRef<Map<string, number>>(new Map());
   const seenReqIdsRef = useRef<Set<string>>(new Set());
   const seenCallIdsRef = useRef<Set<string>>(new Set());
   const deliveredReceiptRef = useRef<Map<string, number>>(new Map());
   const readReceiptRef = useRef<Map<string, number>>(new Map());
   const convInitRef = useRef(false);
+  const groupInitRef = useRef(false);
   const reqInitRef = useRef(false);
   const callInitRef = useRef(false);
   const toastTimerRef = useRef<number | null>(null);
@@ -181,6 +218,7 @@ export default function App() {
   const navStateRef = useRef({
     activeTab: initialNav.activeTab,
     openPeerUid: initialNav.openPeerUid,
+    openGroupId: initialNav.openGroupId,
     viewUserUid: initialNav.viewUserUid,
     comingSoon: null as { name: string; backTab: TabId } | null,
     storyViewer: null as { items: CloudPost[]; index: number } | null,
@@ -203,23 +241,24 @@ export default function App() {
     navStateRef.current = {
       activeTab,
       openPeerUid,
+      openGroupId,
       viewUserUid,
       comingSoon,
       storyViewer,
       mediaViewer,
     };
-  }, [activeTab, openPeerUid, viewUserUid, comingSoon, storyViewer, mediaViewer]);
+  }, [activeTab, openPeerUid, openGroupId, viewUserUid, comingSoon, storyViewer, mediaViewer]);
 
   useEffect(() => {
     try {
       sessionStorage.setItem(
         NAV_STATE_KEY,
-        JSON.stringify({ activeTab, chatViewMode, openPeerUid, viewUserUid })
+        JSON.stringify({ activeTab, chatViewMode, openPeerUid, openGroupId, viewUserUid })
       );
     } catch {
       // Ignore storage write errors
     }
-  }, [activeTab, chatViewMode, openPeerUid, viewUserUid]);
+  }, [activeTab, chatViewMode, openPeerUid, openGroupId, viewUserUid]);
 
   // Keep Android/browser Back button navigating cleanly back instead of closing the app
   useEffect(() => {
@@ -238,6 +277,9 @@ export default function App() {
       } else if (s.viewUserUid) {
         fromPopStateRef.current = true;
         setViewUserUid(null);
+      } else if (s.activeTab === 'chat' && s.openGroupId) {
+        fromPopStateRef.current = true;
+        setOpenGroupId('');
       } else if (s.activeTab === 'chat' && s.openPeerUid) {
         fromPopStateRef.current = true;
         setOpenPeerUid('');
@@ -261,9 +303,11 @@ export default function App() {
         ? `soon:${comingSoon.name}`
         : viewUserUid
           ? `user:${viewUserUid}`
-          : activeTab === 'chat' && openPeerUid
-            ? `chat:${openPeerUid}`
-            : activeTab;
+          : activeTab === 'chat' && openGroupId
+            ? `group:${openGroupId}`
+            : activeTab === 'chat' && openPeerUid
+              ? `chat:${openPeerUid}`
+              : activeTab;
 
   useEffect(() => {
     if (fromPopStateRef.current) {
@@ -298,6 +342,7 @@ export default function App() {
         setActiveTab('home');
         setChatViewMode('Messages');
         setOpenPeerUid('');
+        setOpenGroupId('');
         setViewUserUid(null);
         setMe(null);
         setProfiles([]);
@@ -305,6 +350,7 @@ export default function App() {
         setListings([]);
         setFriendships([]);
         setConversations([]);
+        setGroups([]);
         setCalls([]);
         setBookmarks([]);
         setActiveCallId(null);
@@ -376,6 +422,64 @@ export default function App() {
 
   // Real-time cloud subscriptions once authenticated
   const uid = fbUser?.uid;
+
+  useEffect(() => {
+    if (!authReady || !uid || !pendingGroupInviteId) return;
+    let active = true;
+    try {
+      const url = new URL(window.location.href);
+      if (url.searchParams.has('joinGroup')) {
+        url.searchParams.delete('joinGroup');
+        const nextUrl = `${url.pathname}${url.search}${url.hash}`;
+        window.history.replaceState(window.history.state, '', nextUrl);
+      }
+    } catch {
+      // Ignore history URL cleanup errors
+    }
+
+    setLoadingGroupInvite(true);
+    setGroupInviteError('');
+    void fetchGroupById(pendingGroupInviteId)
+      .then((group) => {
+        if (!active) return;
+        if (!group) {
+          setGroupInviteError('This group invite link is invalid or the group no longer exists.');
+          setPendingGroupInviteId('');
+          return;
+        }
+        if (group.memberIds.includes(uid)) {
+          setPendingGroupInviteId('');
+          setPendingGroupInvite(null);
+          setViewUserUid(null);
+          setComingSoon(null);
+          setOpenPeerUid('');
+          setChatViewMode('Group');
+          setOpenGroupId(group.id);
+          setActiveTab('chat');
+          return;
+        }
+        if (group.inviteOpen === false) {
+          setGroupInviteError('Invite links are currently paused for this group.');
+          setPendingGroupInviteId('');
+          return;
+        }
+        setPendingGroupInvite(group);
+        setPendingGroupInviteId('');
+      })
+      .catch(() => {
+        if (!active) return;
+        setGroupInviteError('Could not open this group invite link. It may be paused or removed.');
+        setPendingGroupInviteId('');
+      })
+      .finally(() => {
+        if (active) setLoadingGroupInvite(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [authReady, uid, pendingGroupInviteId]);
+
   useEffect(() => {
     if (!authReady || !uid) return;
     const unsubs = [
@@ -388,6 +492,7 @@ export default function App() {
       subscribeListings(setListings),
       subscribeFriendships(uid, setFriendships),
       subscribeConversations(uid, setConversations),
+      subscribeGroups(uid, setGroups),
       subscribeCalls(uid, setCalls),
       subscribeBookmarks(uid, setBookmarks),
     ];
@@ -492,6 +597,38 @@ export default function App() {
     () => new Set(bookmarks.filter((b) => b.kind === 'listing').map((b) => b.targetId)),
     [bookmarks]
   );
+  const unfollowedUids = useMemo(
+    () => new Set(bookmarks.filter((b) => b.kind === 'unfollow').map((b) => b.targetId)),
+    [bookmarks]
+  );
+  const blockedUids = useMemo(
+    () => new Set(bookmarks.filter((b) => b.kind === 'block').map((b) => b.targetId)),
+    [bookmarks]
+  );
+
+  const visibleProfiles = useMemo(
+    () => profiles.filter((p) => !blockedUids.has(p.uid)),
+    [profiles, blockedUids]
+  );
+  const visibleFeedPosts = useMemo(
+    () =>
+      posts.filter(
+        (p) => !blockedUids.has(p.authorId) && !unfollowedUids.has(p.authorId)
+      ),
+    [posts, blockedUids, unfollowedUids]
+  );
+  const visibleListings = useMemo(
+    () => listings.filter((l) => !blockedUids.has(l.sellerId)),
+    [listings, blockedUids]
+  );
+  const visibleConversations = useMemo(
+    () =>
+      conversations.filter((c) => {
+        const peerUid = c.participants[0] === uid ? c.participants[1] : c.participants[0];
+        return !blockedUids.has(peerUid);
+      }),
+    [conversations, blockedUids, uid]
+  );
 
   const incomingCall = useMemo(
     () =>
@@ -585,6 +722,42 @@ export default function App() {
       }
     });
   }, [conversations, uid, activeTab, openPeerUid, profilesMap, showSystemNotification]);
+
+  // Notify on new incoming group messages (skip initial snapshot)
+  useEffect(() => {
+    if (!uid) return;
+    if (!groupInitRef.current) {
+      groups.forEach((g) => seenGroupMsRef.current.set(g.id, g.lastMessageAtMs));
+      groupInitRef.current = true;
+      return;
+    }
+    groups.forEach((g) => {
+      const prevMs = seenGroupMsRef.current.get(g.id) || 0;
+      if (g.lastMessageAtMs > prevMs) {
+        seenGroupMsRef.current.set(g.id, g.lastMessageAtMs);
+        const viewingThisGroup = activeTab === 'chat' && openGroupId === g.id;
+        if (g.lastSenderId && g.lastSenderId !== uid && !viewingThisGroup) {
+          const senderName = profilesMap[g.lastSenderId]?.displayName || g.lastSenderName;
+          const preview = `${senderName}: ${g.lastMessage}`;
+          pushToast({
+            id: `grp_${g.id}_${g.lastMessageAtMs}`,
+            title: g.name,
+            body: preview,
+            onTap: () => {
+              setToast(null);
+              setViewUserUid(null);
+              setComingSoon(null);
+              setOpenPeerUid('');
+              setChatViewMode('Group');
+              setOpenGroupId(g.id);
+              setActiveTab('chat');
+            },
+          });
+          void showSystemNotification(g.name, preview, `grp-${g.id}`);
+        }
+      }
+    });
+  }, [groups, uid, activeTab, openGroupId, profilesMap, showSystemNotification]);
 
   // Notify on new incoming friend requests (skip initial snapshot)
   useEffect(() => {
@@ -684,7 +857,14 @@ export default function App() {
     setRefreshingSection(true);
     if (activeTab === 'explore' && !comingSoon && !viewUserUid) {
       setReelsScrollTopTick((n) => n + 1);
-    } else if (!(activeTab === 'chat' && Boolean(openPeerUid) && !comingSoon && !viewUserUid)) {
+    } else if (
+      !(
+        activeTab === 'chat' &&
+        (Boolean(openPeerUid) || Boolean(openGroupId)) &&
+        !comingSoon &&
+        !viewUserUid
+      )
+    ) {
       mainScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
     }
     try {
@@ -700,13 +880,15 @@ export default function App() {
         if (mine) setMe(mine);
         setFriendships(nextFriends);
       } else if (activeTab === 'chat') {
-        const [nextConvs, nextFriends, nextCalls, nextProfiles] = await Promise.all([
+        const [nextConvs, nextGroups, nextFriends, nextCalls, nextProfiles] = await Promise.all([
           fetchConversationsOnce(uid),
+          fetchGroupsOnce(uid),
           fetchFriendshipsOnce(uid),
           fetchCallsOnce(uid),
           fetchProfilesOnce(),
         ]);
         setConversations(nextConvs);
+        setGroups(nextGroups);
         setFriendships(nextFriends);
         setCalls(nextCalls);
         setProfiles(nextProfiles);
@@ -746,7 +928,7 @@ export default function App() {
     } finally {
       setRefreshingSection(false);
     }
-  }, [uid, refreshingSection, activeTab, viewUserUid, openPeerUid, comingSoon]);
+  }, [uid, refreshingSection, activeTab, viewUserUid, openPeerUid, openGroupId, comingSoon]);
 
   const {
     pullDistance: mainPullDistance,
@@ -757,7 +939,12 @@ export default function App() {
     enabled:
       Boolean(fbUser && me) &&
       !(activeTab === 'explore' && !comingSoon && !viewUserUid) &&
-      !(activeTab === 'chat' && Boolean(openPeerUid) && !comingSoon && !viewUserUid) &&
+      !(
+        activeTab === 'chat' &&
+        (Boolean(openPeerUid) || Boolean(openGroupId)) &&
+        !comingSoon &&
+        !viewUserUid
+      ) &&
       !comingSoon,
     refreshing: refreshingSection,
     onRefresh: handleRefreshCurrentSection,
@@ -784,7 +971,10 @@ export default function App() {
   const navigate = (tab: TabId) => {
     setViewUserUid(null);
     setComingSoon(null);
-    if (tab !== 'chat') setOpenPeerUid('');
+    if (tab !== 'chat') {
+      setOpenPeerUid('');
+      setOpenGroupId('');
+    }
     setActiveTab(tab);
   };
 
@@ -804,6 +994,7 @@ export default function App() {
     if (peerUid === me.uid) return;
     setViewUserUid(null);
     setComingSoon(null);
+    setOpenGroupId('');
     setChatViewMode('Messages');
     setOpenPeerUid(peerUid);
     setActiveTab('chat');
@@ -898,7 +1089,11 @@ export default function App() {
   const isEdgeToEdge =
     (activeTab === 'home' || activeTab === 'profile' || Boolean(viewProfile)) && !comingSoon;
   const isInReels = activeTab === 'explore' && !comingSoon && !viewProfile;
-  const isInChatThread = activeTab === 'chat' && Boolean(openPeerUid) && !comingSoon && !viewProfile;
+  const isInChatThread =
+    activeTab === 'chat' &&
+    (Boolean(openPeerUid) || Boolean(openGroupId)) &&
+    !comingSoon &&
+    !viewProfile;
 
   return (
     <div className="min-h-dvh h-dvh flex bg-[var(--c-canvas)] text-[var(--c-text)]">
@@ -1081,7 +1276,7 @@ export default function App() {
               <ReelsView
                 me={me}
                 profilesMap={profilesMap}
-                posts={posts}
+                posts={visibleFeedPosts}
                 savedReelIds={savedReelIds}
                 onOpenUser={handleOpenUser}
                 onRefresh={handleRefreshCurrentSection}
@@ -1097,12 +1292,17 @@ export default function App() {
                 onChangeView={setChatViewMode}
                 openPeerUid={openPeerUid}
                 onOpenPeer={setOpenPeerUid}
+                openGroupId={openGroupId}
+                onOpenGroup={setOpenGroupId}
                 onOpenUser={handleOpenUser}
-                profiles={profiles}
+                profiles={visibleProfiles}
                 profilesMap={profilesMap}
                 friendships={friendships}
-                conversations={conversations}
+                conversations={visibleConversations}
+                groups={groups}
                 calls={calls}
+                unfollowedUids={unfollowedUids}
+                blockedUids={blockedUids}
                 onStartCall={(peer, video) => void handleStartCall(peer, video)}
                 refreshTick={chatRefreshTick}
                 refreshing={refreshingSection}
@@ -1155,7 +1355,7 @@ export default function App() {
                 <HomeView
                   me={me}
                   profilesMap={profilesMap}
-                  posts={posts}
+                  posts={visibleFeedPosts}
                   savedPostIds={savedPostIds}
                   onOpenUser={handleOpenUser}
                   onViewStories={(items, index) => setStoryViewer({ items, index })}
@@ -1168,12 +1368,17 @@ export default function App() {
                   onChangeView={setChatViewMode}
                   openPeerUid={openPeerUid}
                   onOpenPeer={setOpenPeerUid}
+                  openGroupId={openGroupId}
+                  onOpenGroup={setOpenGroupId}
                   onOpenUser={handleOpenUser}
-                  profiles={profiles}
+                  profiles={visibleProfiles}
                   profilesMap={profilesMap}
                   friendships={friendships}
-                  conversations={conversations}
+                  conversations={visibleConversations}
+                  groups={groups}
                   calls={calls}
+                  unfollowedUids={unfollowedUids}
+                  blockedUids={blockedUids}
                   onStartCall={(peer, video) => void handleStartCall(peer, video)}
                   refreshTick={chatRefreshTick}
                   refreshing={refreshingSection}
@@ -1183,7 +1388,7 @@ export default function App() {
                 <MarketView
                   me={me}
                   profilesMap={profilesMap}
-                  listings={listings}
+                  listings={visibleListings}
                   savedListingIds={savedListingIds}
                   onMessageSeller={(sellerUid, title) =>
                     void handleMessageSeller(sellerUid, title)
@@ -1207,6 +1412,7 @@ export default function App() {
                   onFindFriends={() => {
                     setChatViewMode('Friends');
                     setOpenPeerUid('');
+                    setOpenGroupId('');
                     setActiveTab('chat');
                   }}
                   onViewStories={(items, index) => setStoryViewer({ items, index })}
@@ -1304,6 +1510,126 @@ export default function App() {
           onAnswer={() => handleAnswerCall(activeCall.id)}
           onClose={handleCloseCall}
         />
+      )}
+
+      {/* Group Invite Link Preview / Join Modal */}
+      {(loadingGroupInvite || pendingGroupInvite || groupInviteError) && (
+        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="w-full max-w-sm bg-[var(--c-surface)] border border-[var(--c-line)] rounded-3xl p-5 shadow-2xl space-y-4">
+            {loadingGroupInvite ? (
+              <div className="flex flex-col items-center justify-center py-6 gap-3">
+                <Loader2 className="w-7 h-7 animate-spin text-[var(--c-accent-text)]" />
+                <p className="text-sm text-[var(--c-text-muted)]">Loading group invite...</p>
+              </div>
+            ) : pendingGroupInvite ? (
+              <>
+                <div className="flex flex-col items-center text-center gap-2.5 pt-1">
+                  {pendingGroupInvite.avatarUrl ? (
+                    <img
+                      src={pendingGroupInvite.avatarUrl}
+                      alt={pendingGroupInvite.name}
+                      className="w-20 h-20 rounded-full object-cover border-2 border-[var(--c-line)]"
+                    />
+                  ) : (
+                    <div className="w-20 h-20 rounded-full bg-[var(--c-accent-soft)] text-[var(--c-accent-text)] flex items-center justify-center font-bold border-2 border-[var(--c-accent-bright)]/40">
+                      <UsersRound className="w-9 h-9" />
+                    </div>
+                  )}
+                  <div className="space-y-1">
+                    <h3 className="text-lg font-bold text-[var(--c-text-strong)]">
+                      {pendingGroupInvite.name}
+                    </h3>
+                    <p className="text-xs text-[var(--c-text-muted)]">
+                      Group · {pendingGroupInvite.memberIds.length} member
+                      {pendingGroupInvite.memberIds.length === 1 ? '' : 's'}
+                    </p>
+                    {pendingGroupInvite.statusText && (
+                      <p className="text-xs text-[var(--c-accent-text)] font-medium">
+                        {pendingGroupInvite.statusText}
+                      </p>
+                    )}
+                    {pendingGroupInvite.description && (
+                      <p className="text-xs text-[var(--c-text-muted)] leading-relaxed pt-1">
+                        {pendingGroupInvite.description}
+                      </p>
+                    )}
+                  </div>
+                </div>
+                {groupInviteError && (
+                  <p className="text-xs text-red-500 text-center">{groupInviteError}</p>
+                )}
+                <div className="flex gap-2 pt-1">
+                  <button
+                    type="button"
+                    disabled={joiningGroupInvite}
+                    onClick={() => {
+                      setPendingGroupInvite(null);
+                      setGroupInviteError('');
+                    }}
+                    className="flex-1 py-2.5 rounded-xl bg-[var(--c-raised)] text-[var(--c-text)] text-sm font-medium cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    disabled={joiningGroupInvite}
+                    onClick={async () => {
+                      if (!uid || !pendingGroupInvite) return;
+                      setJoiningGroupInvite(true);
+                      setGroupInviteError('');
+                      try {
+                        await joinGroupByInvite(
+                          pendingGroupInvite.id,
+                          pendingGroupInvite.memberIds,
+                          uid
+                        );
+                        const fresh = await fetchGroupsOnce(uid);
+                        setGroups(fresh);
+                        const joinedId = pendingGroupInvite.id;
+                        setPendingGroupInvite(null);
+                        setViewUserUid(null);
+                        setComingSoon(null);
+                        setOpenPeerUid('');
+                        setChatViewMode('Group');
+                        setOpenGroupId(joinedId);
+                        setActiveTab('chat');
+                      } catch (err) {
+                        setGroupInviteError(
+                          err instanceof Error ? err.message : 'Failed to join group.'
+                        );
+                      } finally {
+                        setJoiningGroupInvite(false);
+                      }
+                    }}
+                    className="flex-1 py-2.5 rounded-xl bg-[#1c7c0f] hover:bg-[#229613] text-white text-sm font-semibold disabled:opacity-50 flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    {joiningGroupInvite && <Loader2 className="w-4 h-4 animate-spin" />}
+                    Join group
+                  </button>
+                </div>
+              </>
+            ) : (
+              <div className="space-y-3 text-center py-2">
+                <div className="w-12 h-12 rounded-full bg-[var(--c-raised)] text-[var(--c-text-muted)] flex items-center justify-center mx-auto">
+                  <UsersRound className="w-6 h-6" />
+                </div>
+                <h3 className="text-base font-semibold text-[var(--c-text-strong)]">
+                  Group invite unavailable
+                </h3>
+                <p className="text-xs text-[var(--c-text-muted)] leading-relaxed">
+                  {groupInviteError}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setGroupInviteError('')}
+                  className="w-full py-2.5 rounded-xl bg-[#1c7c0f] hover:bg-[#229613] text-white text-sm font-semibold cursor-pointer"
+                >
+                  Close
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
       )}
 
       <OfflineIndicator />

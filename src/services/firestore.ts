@@ -2,6 +2,7 @@ import {
   Timestamp,
   collection,
   deleteDoc,
+  deleteField,
   doc,
   getDoc,
   getDocs,
@@ -28,7 +29,10 @@ import type {
   CloudPost,
   Conversation,
   Friendship,
+  GroupChat,
+  GroupMessage,
   MediaEntry,
+  MessageReplyRef,
   PostKind,
   PrivateUserInfo,
   PublicProfile,
@@ -500,7 +504,12 @@ export function subscribeBookmarks(uid: string, cb: (bookmarks: Bookmark[]) => v
           id: d.id,
           ownerId: uid,
           kind:
-            data.kind === 'reel' || data.kind === 'listing' ? data.kind : 'post',
+            data.kind === 'reel' ||
+            data.kind === 'listing' ||
+            data.kind === 'unfollow' ||
+            data.kind === 'block'
+              ? data.kind
+              : 'post',
           targetId: String(data.targetId || ''),
           createdAtMs: tsToMs(data.createdAt),
         } as Bookmark;
@@ -513,7 +522,7 @@ export function subscribeBookmarks(uid: string, cb: (bookmarks: Bookmark[]) => v
 
 export async function toggleBookmark(
   uid: string,
-  kind: 'post' | 'reel' | 'listing',
+  kind: 'post' | 'reel' | 'listing' | 'unfollow' | 'block',
   targetId: string,
   isSaved: boolean
 ): Promise<void> {
@@ -955,10 +964,21 @@ export async function markConversationReceipt(
 }
 
 function mapMessageDoc(data: Record<string, unknown>, id: string): CloudMessage {
+  const deletedRaw = Array.isArray(data.deletedFor) ? data.deletedFor : undefined;
   return {
     id,
     senderId: String(data.senderId || ''),
     text: String(data.text || ''),
+    mediaUrl: typeof data.mediaUrl === 'string' && data.mediaUrl ? data.mediaUrl : undefined,
+    mediaType: data.mediaType === 'image' || data.mediaType === 'video' ? data.mediaType : undefined,
+    replyToId: typeof data.replyToId === 'string' ? data.replyToId : undefined,
+    replyToSenderName:
+      typeof data.replyToSenderName === 'string' ? data.replyToSenderName : undefined,
+    replyToText: typeof data.replyToText === 'string' ? data.replyToText : undefined,
+    deletedFor: deletedRaw
+      ? deletedRaw.filter((u): u is string => typeof u === 'string' && u.length > 0)
+      : undefined,
+    deletedForEveryone: Boolean(data.deletedForEveryone),
     createdAtMs: tsToMs(data.createdAt),
   };
 }
@@ -993,9 +1013,13 @@ export async function sendChatMessage(
   myUid: string,
   peerUid: string,
   text: string,
-  conversationExists = false
+  conversationExists = false,
+  replyTo?: MessageReplyRef | null,
+  media?: { url: string; type: 'image' | 'video' } | null
 ): Promise<string> {
-  const cleanText = clip(text.trim(), LIMITS.messageText);
+  const rawText =
+    text.trim() || (media ? (media.type === 'video' ? 'Shared a video' : 'Shared a photo') : '');
+  const cleanText = clip(rawText, LIMITS.messageText);
   if (!cleanText) return '';
   const { id: convId, participants } = makePairId(myUid, peerUid);
   const convRef = doc(db, 'conversations', convId);
@@ -1020,16 +1044,63 @@ export async function sendChatMessage(
         updatedAt: serverTimestamp(),
       });
     }
-    batch.set(msgRef, {
+    const msgPayload: Record<string, unknown> = {
       senderId: myUid,
       text: cleanText,
       createdAt: serverTimestamp(),
-    });
+    };
+    if (media && media.url) {
+      msgPayload.mediaUrl = clip(media.url, LIMITS.mediaUrl);
+      msgPayload.mediaType = media.type;
+    }
+    if (replyTo && replyTo.id) {
+      msgPayload.replyToId = clip(replyTo.id, LIMITS.id);
+      msgPayload.replyToSenderName = clip(replyTo.senderName, LIMITS.displayName);
+      msgPayload.replyToText = clip(replyTo.text, LIMITS.replyPreview);
+    }
+    batch.set(msgRef, msgPayload);
     await batch.commit();
     sendPushAlert({ targetUid: peerUid, kind: 'message', preview: cleanText });
     return convId;
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, `conversations/${convId}`);
+  }
+}
+
+export async function deleteChatMessageForMe(
+  conversationId: string,
+  messageId: string,
+  existingDeletedFor: string[] | undefined,
+  myUid: string
+): Promise<void> {
+  const path = `conversations/${conversationId}/messages/${messageId}`;
+  const nextDeletedFor = Array.from(new Set([...(existingDeletedFor || []), myUid])).slice(0, 2);
+  try {
+    await updateDoc(doc(db, 'conversations', conversationId, 'messages', messageId), {
+      deletedFor: nextDeletedFor,
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteChatMessageForEveryone(
+  conversationId: string,
+  messageId: string
+): Promise<void> {
+  const path = `conversations/${conversationId}/messages/${messageId}`;
+  try {
+    await updateDoc(doc(db, 'conversations', conversationId, 'messages', messageId), {
+      text: 'This message was deleted',
+      deletedForEveryone: true,
+      mediaUrl: deleteField(),
+      mediaType: deleteField(),
+      replyToId: deleteField(),
+      replyToSenderName: deleteField(),
+      replyToText: deleteField(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, path);
   }
 }
 
@@ -1226,5 +1297,369 @@ export async function submitContentReport(
     });
   } catch (err) {
     handleFirestoreError(err, OperationType.CREATE, path);
+  }
+}
+
+// ---------- Multi-Member Group Chats ----------
+function mapGroupDoc(data: Record<string, unknown>, id: string): GroupChat {
+  const membersRaw = Array.isArray(data.memberIds) ? data.memberIds : [];
+  return {
+    id,
+    name: String(data.name || 'Group Chat'),
+    description: typeof data.description === 'string' ? data.description : '',
+    avatarUrl: typeof data.avatarUrl === 'string' ? data.avatarUrl : '',
+    statusText: typeof data.statusText === 'string' ? data.statusText : '',
+    inviteOpen: typeof data.inviteOpen === 'boolean' ? data.inviteOpen : true,
+    creatorId: String(data.creatorId || ''),
+    memberIds: membersRaw.filter((u): u is string => typeof u === 'string' && u.length > 0),
+    lastMessage: String(data.lastMessage || ''),
+    lastSenderId: String(data.lastSenderId || ''),
+    lastSenderName: String(data.lastSenderName || 'Member'),
+    lastMessageAtMs: tsToMs(data.lastMessageAt),
+    createdAtMs: tsToMs(data.createdAt),
+    updatedAtMs: tsToMs(data.updatedAt),
+  };
+}
+
+function mapGroupMessageDoc(data: Record<string, unknown>, id: string): GroupMessage {
+  const deletedRaw = Array.isArray(data.deletedFor) ? data.deletedFor : undefined;
+  return {
+    id,
+    senderId: String(data.senderId || ''),
+    senderName: String(data.senderName || 'Conect User'),
+    senderAvatar: typeof data.senderAvatar === 'string' ? data.senderAvatar : '',
+    text: String(data.text || ''),
+    mediaUrl: typeof data.mediaUrl === 'string' && data.mediaUrl ? data.mediaUrl : undefined,
+    mediaType: data.mediaType === 'image' || data.mediaType === 'video' ? data.mediaType : undefined,
+    replyToId: typeof data.replyToId === 'string' ? data.replyToId : undefined,
+    replyToSenderName:
+      typeof data.replyToSenderName === 'string' ? data.replyToSenderName : undefined,
+    replyToText: typeof data.replyToText === 'string' ? data.replyToText : undefined,
+    deletedFor: deletedRaw
+      ? deletedRaw.filter((u): u is string => typeof u === 'string' && u.length > 0)
+      : undefined,
+    deletedForEveryone: Boolean(data.deletedForEveryone),
+    createdAtMs: tsToMs(data.createdAt),
+  };
+}
+
+export function subscribeGroups(uid: string, cb: (groups: GroupChat[]) => void): Unsubscribe {
+  const path = 'groups';
+  const q = query(collection(db, path), where('memberIds', 'array-contains', uid), limit(60));
+  return onSnapshot(
+    q,
+    (snap) => {
+      const list = snap.docs
+        .map((d) => mapGroupDoc(d.data() as Record<string, unknown>, d.id))
+        .sort((a, b) => b.lastMessageAtMs - a.lastMessageAtMs);
+      cb(list);
+    },
+    (err) => handleFirestoreError(err, OperationType.LIST, path)
+  );
+}
+
+export async function fetchGroupsOnce(uid: string): Promise<GroupChat[]> {
+  const path = 'groups';
+  try {
+    const q = query(collection(db, path), where('memberIds', 'array-contains', uid), limit(60));
+    const snap = await getDocs(q);
+    return snap.docs
+      .map((d) => mapGroupDoc(d.data() as Record<string, unknown>, d.id))
+      .sort((a, b) => b.lastMessageAtMs - a.lastMessageAtMs);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, path);
+  }
+}
+
+export async function fetchGroupById(groupId: string): Promise<GroupChat | null> {
+  const path = `groups/${groupId}`;
+  try {
+    const snap = await getDoc(doc(db, 'groups', groupId));
+    if (!snap.exists()) return null;
+    return mapGroupDoc(snap.data() as Record<string, unknown>, snap.id);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.GET, path);
+  }
+}
+
+export async function createGroupChat(params: {
+  creator: PublicProfile;
+  name: string;
+  description?: string;
+  avatarUrl?: string;
+  statusText?: string;
+  memberIds: string[];
+}): Promise<string> {
+  const groupId = makeDocId('grp');
+  const path = `groups/${groupId}`;
+  const cleanName = clip(params.name.trim(), LIMITS.groupName);
+  if (!cleanName) throw new Error('Group name is required.');
+
+  const uniqueMembers = Array.from(
+    new Set([params.creator.uid, ...params.memberIds.filter((id) => Boolean(id))])
+  ).slice(0, LIMITS.groupMaxMembers);
+
+  const creatorName = clip(params.creator.displayName, LIMITS.displayName) || 'Conect User';
+  try {
+    await waitForInFlightEnsure(params.creator.uid);
+    await setDoc(doc(db, 'groups', groupId), {
+      name: cleanName,
+      description: clip((params.description || '').trim(), LIMITS.groupDescription),
+      avatarUrl: clip(params.avatarUrl || '', LIMITS.mediaUrl),
+      statusText: clip((params.statusText || '').trim(), LIMITS.groupStatus),
+      inviteOpen: true,
+      creatorId: params.creator.uid,
+      memberIds: uniqueMembers,
+      lastMessage: `Created "${cleanName}"`,
+      lastSenderId: params.creator.uid,
+      lastSenderName: creatorName,
+      lastMessageAt: serverTimestamp(),
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    return groupId;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, path);
+  }
+}
+
+export function subscribeGroupMessages(
+  groupId: string,
+  cb: (messages: GroupMessage[]) => void
+): Unsubscribe {
+  const path = `groups/${groupId}/messages`;
+  const q = query(collection(db, path), orderBy('createdAt', 'asc'), limit(150));
+  return onSnapshot(
+    q,
+    (snap) => {
+      cb(snap.docs.map((d) => mapGroupMessageDoc(d.data() as Record<string, unknown>, d.id)));
+    },
+    (err) => handleFirestoreError(err, OperationType.LIST, path)
+  );
+}
+
+export async function fetchGroupMessagesOnce(groupId: string): Promise<GroupMessage[]> {
+  const path = `groups/${groupId}/messages`;
+  try {
+    const q = query(collection(db, path), orderBy('createdAt', 'asc'), limit(150));
+    const snap = await getDocs(q);
+    return snap.docs.map((d) => mapGroupMessageDoc(d.data() as Record<string, unknown>, d.id));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, path);
+  }
+}
+
+export async function sendGroupMessage(
+  groupId: string,
+  sender: PublicProfile,
+  text: string,
+  replyTo?: MessageReplyRef | null,
+  media?: { url: string; type: 'image' | 'video' } | null
+): Promise<void> {
+  const rawText = text.trim() || (media ? (media.type === 'video' ? 'Shared a video' : 'Shared a photo') : '');
+  const cleanText = clip(rawText, LIMITS.messageText);
+  if (!cleanText) return;
+  const senderName = clip(sender.displayName, LIMITS.displayName) || 'Conect User';
+  const groupRef = doc(db, 'groups', groupId);
+  const msgId = makeDocId('gmsg');
+  const msgRef = doc(db, 'groups', groupId, 'messages', msgId);
+  try {
+    const batch = writeBatch(db);
+    batch.update(groupRef, {
+      lastMessage: cleanText,
+      lastSenderId: sender.uid,
+      lastSenderName: senderName,
+      lastMessageAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    const msgPayload: Record<string, unknown> = {
+      senderId: sender.uid,
+      senderName,
+      senderAvatar: clip(sender.avatarUrl || '', LIMITS.mediaUrl),
+      text: cleanText,
+      createdAt: serverTimestamp(),
+    };
+    if (media && media.url) {
+      msgPayload.mediaUrl = clip(media.url, LIMITS.mediaUrl);
+      msgPayload.mediaType = media.type;
+    }
+    if (replyTo && replyTo.id) {
+      msgPayload.replyToId = clip(replyTo.id, LIMITS.id);
+      msgPayload.replyToSenderName = clip(replyTo.senderName, LIMITS.displayName);
+      msgPayload.replyToText = clip(replyTo.text, LIMITS.replyPreview);
+    }
+    batch.set(msgRef, msgPayload);
+    await batch.commit();
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `groups/${groupId}`);
+  }
+}
+
+export async function deleteGroupMessageForMe(
+  groupId: string,
+  messageId: string,
+  existingDeletedFor: string[] | undefined,
+  myUid: string
+): Promise<void> {
+  const path = `groups/${groupId}/messages/${messageId}`;
+  const nextDeletedFor = Array.from(new Set([...(existingDeletedFor || []), myUid])).slice(
+    0,
+    LIMITS.groupMaxMembers
+  );
+  try {
+    await updateDoc(doc(db, 'groups', groupId, 'messages', messageId), {
+      deletedFor: nextDeletedFor,
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteGroupMessageForEveryone(
+  groupId: string,
+  messageId: string
+): Promise<void> {
+  const path = `groups/${groupId}/messages/${messageId}`;
+  try {
+    await updateDoc(doc(db, 'groups', groupId, 'messages', messageId), {
+      text: 'This message was deleted',
+      deletedForEveryone: true,
+      mediaUrl: deleteField(),
+      mediaType: deleteField(),
+      replyToId: deleteField(),
+      replyToSenderName: deleteField(),
+      replyToText: deleteField(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, path);
+  }
+}
+
+export async function addGroupMembers(
+  groupId: string,
+  existingMemberIds: string[],
+  uidsToAdd: string[]
+): Promise<void> {
+  const path = `groups/${groupId}`;
+  const merged = Array.from(new Set([...existingMemberIds, ...uidsToAdd])).slice(
+    0,
+    LIMITS.groupMaxMembers
+  );
+  if (merged.length === existingMemberIds.length) return;
+  try {
+    await updateDoc(doc(db, 'groups', groupId), {
+      memberIds: merged,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, path);
+  }
+}
+
+export async function joinGroupByInvite(
+  groupId: string,
+  existingMemberIds: string[],
+  myUid: string
+): Promise<void> {
+  const path = `groups/${groupId}`;
+  if (existingMemberIds.includes(myUid)) return;
+  if (existingMemberIds.length >= LIMITS.groupMaxMembers) {
+    throw new Error('This group has reached the maximum member limit.');
+  }
+  try {
+    await updateDoc(doc(db, 'groups', groupId), {
+      memberIds: [...existingMemberIds, myUid],
+      updatedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, path);
+  }
+}
+
+export async function updateGroupMemberMeta(
+  groupId: string,
+  patch: { avatarUrl?: string; statusText?: string }
+): Promise<void> {
+  const path = `groups/${groupId}`;
+  const payload: Record<string, unknown> = { updatedAt: serverTimestamp() };
+  if (patch.avatarUrl !== undefined) {
+    payload.avatarUrl = clip(patch.avatarUrl, LIMITS.mediaUrl);
+  }
+  if (patch.statusText !== undefined) {
+    payload.statusText = clip(patch.statusText.trim(), LIMITS.groupStatus);
+  }
+  try {
+    await updateDoc(doc(db, 'groups', groupId), payload);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, path);
+  }
+}
+
+export async function updateGroupInfo(
+  groupId: string,
+  patch: {
+    name?: string;
+    description?: string;
+    avatarUrl?: string;
+    statusText?: string;
+    inviteOpen?: boolean;
+    memberIds?: string[];
+  }
+): Promise<void> {
+  const path = `groups/${groupId}`;
+  const payload: Record<string, unknown> = {
+    updatedAt: serverTimestamp(),
+  };
+  if (patch.name !== undefined) {
+    const cleanName = clip(patch.name.trim(), LIMITS.groupName);
+    if (!cleanName) return;
+    payload.name = cleanName;
+  }
+  if (patch.description !== undefined) {
+    payload.description = clip(patch.description.trim(), LIMITS.groupDescription);
+  }
+  if (patch.avatarUrl !== undefined) {
+    payload.avatarUrl = clip(patch.avatarUrl, LIMITS.mediaUrl);
+  }
+  if (patch.statusText !== undefined) {
+    payload.statusText = clip(patch.statusText.trim(), LIMITS.groupStatus);
+  }
+  if (patch.inviteOpen !== undefined) {
+    payload.inviteOpen = patch.inviteOpen;
+  }
+  if (patch.memberIds !== undefined) {
+    payload.memberIds = Array.from(new Set(patch.memberIds)).slice(0, LIMITS.groupMaxMembers);
+  }
+  try {
+    await updateDoc(doc(db, 'groups', groupId), payload);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, path);
+  }
+}
+
+export async function leaveGroupChat(
+  groupId: string,
+  existingMemberIds: string[],
+  uid: string
+): Promise<void> {
+  const path = `groups/${groupId}`;
+  const nextMembers = existingMemberIds.filter((id) => id !== uid);
+  if (nextMembers.length === existingMemberIds.length || nextMembers.length === 0) return;
+  try {
+    await updateDoc(doc(db, 'groups', groupId), {
+      memberIds: nextMembers,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteGroupChat(groupId: string): Promise<void> {
+  const path = `groups/${groupId}`;
+  try {
+    await deleteDoc(doc(db, 'groups', groupId));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, path);
   }
 }

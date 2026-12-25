@@ -182,7 +182,7 @@
     },
     "Bookmark": {
       "title": "Bookmark",
-      "description": "Owner-only saved post, reel, or marketplace listing reference.",
+      "description": "Owner-only saved post, reel, listing, unfollow, or block reference.",
       "type": "object",
       "properties": {
         "ownerId": {
@@ -193,7 +193,7 @@
         },
         "kind": {
           "type": "string",
-          "enum": ["post", "reel", "listing"]
+          "enum": ["post", "reel", "listing", "unfollow", "block"]
         },
         "targetId": {
           "type": "string",
@@ -508,6 +508,35 @@
           "minLength": 1,
           "maxLength": 2000
         },
+        "mediaUrl": {
+          "type": "string",
+          "maxLength": 350000
+        },
+        "mediaType": {
+          "type": "string",
+          "enum": ["image", "video"]
+        },
+        "replyToId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "replyToSenderName": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "replyToText": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "deletedFor": {
+          "type": "array",
+          "description": "Bounded list of participant UIDs who deleted this message for themselves."
+        },
+        "deletedForEveryone": {
+          "type": "boolean"
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time"
@@ -675,6 +704,142 @@
         }
       },
       "required": ["ownerId", "sealedSub", "updatedAt"]
+    },
+    "Group": {
+      "title": "Group",
+      "description": "Multi-member group chat room created by a Conect user.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "avatarUrl": {
+          "type": "string",
+          "maxLength": 350000
+        },
+        "statusText": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "inviteOpen": {
+          "type": "boolean"
+        },
+        "creatorId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "memberIds": {
+          "type": "array",
+          "description": "Bounded list of up to 50 member user UIDs."
+        },
+        "lastMessage": {
+          "type": "string",
+          "maxLength": 2000
+        },
+        "lastSenderId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "lastSenderName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "lastMessageAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "name",
+        "creatorId",
+        "memberIds",
+        "lastMessage",
+        "lastSenderId",
+        "lastSenderName",
+        "lastMessageAt",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "GroupMessage": {
+      "title": "GroupMessage",
+      "description": "Single message inside a multi-member group chat.",
+      "type": "object",
+      "properties": {
+        "senderId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "senderName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "senderAvatar": {
+          "type": "string",
+          "maxLength": 350000
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000
+        },
+        "mediaUrl": {
+          "type": "string",
+          "maxLength": 350000
+        },
+        "mediaType": {
+          "type": "string",
+          "enum": ["image", "video"]
+        },
+        "replyToId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "replyToSenderName": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "replyToText": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "deletedFor": {
+          "type": "array",
+          "description": "Bounded list of member UIDs who deleted this group message for themselves."
+        },
+        "deletedForEveryone": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["senderId", "senderName", "text", "createdAt"]
     }
   },
   "firestore": {
@@ -733,6 +898,14 @@
     "/pushTargets/{uid}/devices/{deviceId}": {
       "schema": { "$ref": "#/entities/PushDevice" },
       "description": "Owner-managed AES-256-GCM sealed Web Push device subscriptions."
+    },
+    "/groups/{groupId}": {
+      "schema": { "$ref": "#/entities/Group" },
+      "description": "Multi-member group chats."
+    },
+    "/groups/{groupId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/GroupMessage" },
+      "description": "Messages belonging to a multi-member group chat."
     }
   }
 }

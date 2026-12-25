@@ -87,7 +87,7 @@ export interface PrivateUserInfo {
 export interface Bookmark {
   id: string;
   ownerId: string;
-  kind: 'post' | 'reel' | 'listing';
+  kind: 'post' | 'reel' | 'listing' | 'unfollow' | 'block';
   targetId: string;
   createdAtMs: number;
 }
@@ -134,10 +134,56 @@ export interface Conversation {
   updatedAtMs: number;
 }
 
+export interface MessageReplyRef {
+  id: string;
+  senderName: string;
+  text: string;
+}
+
 export interface CloudMessage {
   id: string;
   senderId: string;
   text: string;
+  mediaUrl?: string;
+  mediaType?: 'image' | 'video';
+  replyToId?: string;
+  replyToSenderName?: string;
+  replyToText?: string;
+  deletedFor?: string[];
+  deletedForEveryone?: boolean;
+  createdAtMs: number;
+}
+
+export interface GroupChat {
+  id: string;
+  name: string;
+  description?: string;
+  avatarUrl?: string;
+  statusText?: string;
+  inviteOpen?: boolean;
+  creatorId: string;
+  memberIds: string[];
+  lastMessage: string;
+  lastSenderId: string;
+  lastSenderName: string;
+  lastMessageAtMs: number;
+  createdAtMs: number;
+  updatedAtMs: number;
+}
+
+export interface GroupMessage {
+  id: string;
+  senderId: string;
+  senderName: string;
+  senderAvatar?: string;
+  text: string;
+  mediaUrl?: string;
+  mediaType?: 'image' | 'video';
+  replyToId?: string;
+  replyToSenderName?: string;
+  replyToText?: string;
+  deletedFor?: string[];
+  deletedForEveryone?: boolean;
   createdAtMs: number;
 }
 
@@ -165,7 +211,7 @@ export interface CloudCall {
 
 export type TabId = 'home' | 'chat' | 'explore' | 'pay' | 'profile' | 'edit';
 export type MarketViewMode = 'Explore' | 'Sell' | 'Your listings' | 'More' | 'Saved';
-export type ChatViewMode = 'Messages' | 'Calls' | 'Friends';
+export type ChatViewMode = 'Messages' | 'Calls' | 'Friends' | 'Group';
 export type ProfileTab = 'All' | 'Reels' | 'Photos' | 'Memories' | 'Events';
 
 export interface CategoryDef {

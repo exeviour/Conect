@@ -34,6 +34,11 @@ export const LIMITS = {
   reportReason: 500,
   sdp: 20000,
   candidate: 2000,
+  groupName: 80,
+  groupDescription: 300,
+  groupStatus: 200,
+  groupMaxMembers: 50,
+  replyPreview: 300,
 } as const;
 
 export function clip(value: string | undefined, max: number): string {

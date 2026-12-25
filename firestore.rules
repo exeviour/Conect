@@ -140,7 +140,7 @@ service cloud.firestore {
       return data.keys().hasAll(['ownerId', 'kind', 'targetId', 'createdAt'])
         && data.keys().hasOnly(['ownerId', 'kind', 'targetId', 'createdAt'])
         && data.ownerId is string && data.ownerId == uid && isValidId(data.ownerId)
-        && data.kind in ['post', 'reel', 'listing']
+        && data.kind in ['post', 'reel', 'listing', 'unfollow', 'block']
         && data.targetId is string && isValidId(data.targetId)
         && data.createdAt is timestamp;
     }
@@ -245,9 +245,25 @@ service cloud.firestore {
 
     function isValidMessage(data) {
       return data.keys().hasAll(['senderId', 'text', 'createdAt'])
-        && data.keys().hasOnly(['senderId', 'text', 'createdAt'])
+        && data.keys().hasOnly([
+          'senderId', 'text', 'createdAt',
+          'mediaUrl', 'mediaType',
+          'replyToId', 'replyToSenderName', 'replyToText',
+          'deletedFor', 'deletedForEveryone'
+        ])
         && data.senderId is string && isValidId(data.senderId)
         && data.text is string && data.text.size() >= 1 && data.text.size() <= 2000
+        && optStr(data, 'mediaUrl', 350000)
+        && (!('mediaType' in data) || data.mediaType in ['image', 'video'])
+        && (!('replyToId' in data) || isValidId(data.replyToId))
+        && optStr(data, 'replyToSenderName', 80)
+        && optStr(data, 'replyToText', 300)
+        && (!('deletedForEveryone' in data) || data.deletedForEveryone is bool)
+        && (!('deletedFor' in data) || (
+          data.deletedFor is list
+          && data.deletedFor.size() <= 2
+          && (data.deletedFor.size() == 0 || (data.deletedFor[0] is string && isValidId(data.deletedFor[0])))
+        ))
         && data.createdAt is timestamp;
     }
 
@@ -304,6 +320,61 @@ service cloud.firestore {
         && data.ownerId is string && data.ownerId == uid && isValidId(data.ownerId)
         && data.sealedSub is string && data.sealedSub.size() >= 16 && data.sealedSub.size() <= 4096
         && data.updatedAt is timestamp;
+    }
+
+    function isValidGroup(data) {
+      return data.keys().hasAll([
+          'name', 'creatorId', 'memberIds', 'lastMessage', 'lastSenderId',
+          'lastSenderName', 'lastMessageAt', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'name', 'description', 'avatarUrl', 'statusText', 'inviteOpen',
+          'creatorId', 'memberIds', 'lastMessage', 'lastSenderId', 'lastSenderName',
+          'lastMessageAt', 'createdAt', 'updatedAt'
+        ])
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 80
+        && optStr(data, 'description', 300)
+        && optStr(data, 'avatarUrl', 350000)
+        && optStr(data, 'statusText', 200)
+        && (!('inviteOpen' in data) || data.inviteOpen is bool)
+        && data.creatorId is string && isValidId(data.creatorId)
+        && data.memberIds is list
+        && data.memberIds.size() >= 1
+        && data.memberIds.size() <= 50
+        && data.memberIds[0] is string
+        && isValidId(data.memberIds[0])
+        && data.lastMessage is string && data.lastMessage.size() <= 2000
+        && data.lastSenderId is string && isValidId(data.lastSenderId)
+        && data.lastSenderName is string && data.lastSenderName.size() >= 1 && data.lastSenderName.size() <= 80
+        && data.lastMessageAt is timestamp
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidGroupMessage(data) {
+      return data.keys().hasAll(['senderId', 'senderName', 'text', 'createdAt'])
+        && data.keys().hasOnly([
+          'senderId', 'senderName', 'senderAvatar', 'text', 'createdAt',
+          'mediaUrl', 'mediaType',
+          'replyToId', 'replyToSenderName', 'replyToText',
+          'deletedFor', 'deletedForEveryone'
+        ])
+        && data.senderId is string && isValidId(data.senderId)
+        && data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 80
+        && optStr(data, 'senderAvatar', 350000)
+        && data.text is string && data.text.size() >= 1 && data.text.size() <= 2000
+        && optStr(data, 'mediaUrl', 350000)
+        && (!('mediaType' in data) || data.mediaType in ['image', 'video'])
+        && (!('replyToId' in data) || isValidId(data.replyToId))
+        && optStr(data, 'replyToSenderName', 80)
+        && optStr(data, 'replyToText', 300)
+        && (!('deletedForEveryone' in data) || data.deletedForEveryone is bool)
+        && (!('deletedFor' in data) || (
+          data.deletedFor is list
+          && data.deletedFor.size() <= 50
+          && (data.deletedFor.size() == 0 || (data.deletedFor[0] is string && isValidId(data.deletedFor[0])))
+        ))
+        && data.createdAt is timestamp;
     }
 
     // ---------- Public Profiles (No PII) ----------
@@ -606,12 +677,36 @@ service cloud.firestore {
           && isValidId(messageId)
           && isValidMessage(incoming())
           && incoming().senderId == request.auth.uid
+          && !('deletedForEveryone' in incoming())
+          && !('deletedFor' in incoming())
           && incoming().createdAt == request.time
           && existsAfter(/databases/$(database)/documents/conversations/$(conversationId))
           && request.auth.uid in getAfter(/databases/$(database)/documents/conversations/$(conversationId)).data.participants
           && getAfter(/databases/$(database)/documents/conversations/$(conversationId)).data.lastSenderId == request.auth.uid
           && getAfter(/databases/$(database)/documents/conversations/$(conversationId)).data.lastMessageAt == request.time;
-        allow update, delete: if false;
+        allow update: if isVerified()
+          && isValidId(conversationId)
+          && isValidId(messageId)
+          && isValidMessage(incoming())
+          && incoming().senderId == existing().senderId
+          && incoming().createdAt == existing().createdAt
+          && request.auth.uid in get(/databases/$(database)/documents/conversations/$(conversationId)).data.participants
+          && (
+            // Action: Participant deletes this message for themselves only
+            (incoming().diff(existing()).affectedKeys().hasOnly(['deletedFor'])
+              && incoming().deletedFor.size() >= 1
+              && request.auth.uid in incoming().deletedFor
+              && (!('deletedFor' in existing()) || incoming().deletedFor.hasAll(existing().deletedFor)))
+            ||
+            // Action: Sender deletes this message for everyone
+            (request.auth.uid == existing().senderId
+              && incoming().deletedForEveryone == true
+              && incoming().text == 'This message was deleted'
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'text', 'mediaUrl', 'mediaType', 'replyToId', 'replyToSenderName', 'replyToText', 'deletedForEveryone'
+              ]))
+          );
+        allow delete: if false;
       }
     }
 
@@ -711,6 +806,119 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && incoming().diff(existing()).affectedKeys().hasOnly(['sealedSub', 'updatedAt']);
       allow delete: if isVerified() && isValidId(uid) && isValidId(deviceId) && request.auth.uid == uid;
+    }
+
+    // ---------- Multi-Member Group Chats & Messages ----------
+    match /groups/{groupId} {
+      allow get: if isSignedIn()
+        && isValidId(groupId)
+        && (request.auth.uid in existing().memberIds || existing().inviteOpen == true);
+      allow list: if isSignedIn() && request.auth.uid in existing().memberIds;
+      allow create: if isVerified()
+        && isValidId(groupId)
+        && isValidGroup(incoming())
+        && incoming().creatorId == request.auth.uid
+        && request.auth.uid in incoming().memberIds
+        && incoming().lastSenderId == request.auth.uid
+        && incoming().lastMessageAt == request.time
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/profiles/$(request.auth.uid));
+      allow update: if isVerified()
+        && isValidId(groupId)
+        && isValidGroup(incoming())
+        && incoming().creatorId == existing().creatorId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action: Member sends a new message in the group
+          (request.auth.uid in existing().memberIds
+            && incoming().lastSenderId == request.auth.uid
+            && incoming().lastMessageAt == request.time
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'lastMessage', 'lastSenderId', 'lastSenderName', 'lastMessageAt', 'updatedAt'
+            ]))
+          ||
+          // Action: Group creator updates group details, status, invite toggle, or manages members
+          (request.auth.uid in existing().memberIds
+            && request.auth.uid == existing().creatorId
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'name', 'description', 'avatarUrl', 'statusText', 'inviteOpen', 'memberIds', 'updatedAt'
+            ]))
+          ||
+          // Action: Current member updates group icon or status
+          (request.auth.uid in existing().memberIds
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'avatarUrl', 'statusText', 'updatedAt'
+            ]))
+          ||
+          // Action: Current member adds new members to the group
+          (request.auth.uid in existing().memberIds
+            && incoming().diff(existing()).affectedKeys().hasOnly(['memberIds', 'updatedAt'])
+            && incoming().memberIds.hasAll(existing().memberIds))
+          ||
+          // Action: Current member leaves the group
+          (request.auth.uid in existing().memberIds
+            && incoming().diff(existing()).affectedKeys().hasOnly(['memberIds', 'updatedAt'])
+            && !(request.auth.uid in incoming().memberIds)
+            && existing().memberIds.hasAll(incoming().memberIds)
+            && incoming().memberIds.size() == existing().memberIds.size() - 1)
+          ||
+          // Action: Verified user joins via open group invite link
+          (existing().inviteOpen == true
+            && !(request.auth.uid in existing().memberIds)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['memberIds', 'updatedAt'])
+            && incoming().memberIds.hasAll(existing().memberIds)
+            && request.auth.uid in incoming().memberIds
+            && incoming().memberIds.size() == existing().memberIds.size() + 1)
+        );
+      allow delete: if isVerified() && isValidId(groupId) && existing().creatorId == request.auth.uid;
+
+      match /messages/{messageId} {
+        allow get: if isSignedIn()
+          && isValidId(groupId)
+          && isValidId(messageId)
+          && request.auth.uid in get(/databases/$(database)/documents/groups/$(groupId)).data.memberIds;
+        allow list: if isSignedIn()
+          && request.auth.uid in get(/databases/$(database)/documents/groups/$(groupId)).data.memberIds;
+        allow create: if isVerified()
+          && isValidId(groupId)
+          && isValidId(messageId)
+          && isValidGroupMessage(incoming())
+          && incoming().senderId == request.auth.uid
+          && !('deletedForEveryone' in incoming())
+          && !('deletedFor' in incoming())
+          && incoming().createdAt == request.time
+          && existsAfter(/databases/$(database)/documents/groups/$(groupId))
+          && request.auth.uid in getAfter(/databases/$(database)/documents/groups/$(groupId)).data.memberIds
+          && getAfter(/databases/$(database)/documents/groups/$(groupId)).data.lastSenderId == request.auth.uid
+          && getAfter(/databases/$(database)/documents/groups/$(groupId)).data.lastMessageAt == request.time;
+        allow update: if isVerified()
+          && isValidId(groupId)
+          && isValidId(messageId)
+          && isValidGroupMessage(incoming())
+          && incoming().senderId == existing().senderId
+          && incoming().senderName == existing().senderName
+          && incoming().createdAt == existing().createdAt
+          && request.auth.uid in get(/databases/$(database)/documents/groups/$(groupId)).data.memberIds
+          && (
+            // Action: Group member deletes this message for themselves only
+            (incoming().diff(existing()).affectedKeys().hasOnly(['deletedFor'])
+              && incoming().deletedFor.size() >= 1
+              && request.auth.uid in incoming().deletedFor
+              && (!('deletedFor' in existing()) || incoming().deletedFor.hasAll(existing().deletedFor)))
+            ||
+            // Action: Sender or group admin deletes this message for everyone
+            ((request.auth.uid == existing().senderId
+                || request.auth.uid == get(/databases/$(database)/documents/groups/$(groupId)).data.creatorId)
+              && incoming().deletedForEveryone == true
+              && incoming().text == 'This message was deleted'
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'text', 'mediaUrl', 'mediaType', 'replyToId', 'replyToSenderName', 'replyToText', 'deletedForEveryone'
+              ]))
+          );
+        allow delete: if false;
+      }
     }
   }
 }
