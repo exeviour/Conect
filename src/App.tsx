@@ -231,12 +231,20 @@ export default function App() {
     } | null,
   });
   const fromPopStateRef = useRef(false);
+  const lastHomeBackAtRef = useRef(0);
+  const homeGuardDisarmedRef = useRef(false);
+  const pendingHomeRefreshRef = useRef(false);
+  const refreshSectionRef = useRef<() => void>(() => {});
 
   const pushToast = (alert: ToastAlert) => {
     setToast(alert);
     if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
     toastTimerRef.current = window.setTimeout(() => setToast(null), 5000);
   };
+  const pushToastRef = useRef(pushToast);
+  useEffect(() => {
+    pushToastRef.current = pushToast;
+  });
 
   useEffect(() => {
     navStateRef.current = {
@@ -290,7 +298,40 @@ export default function App() {
         setActiveTab('profile');
       } else if (s.activeTab !== 'home') {
         fromPopStateRef.current = true;
+        pendingHomeRefreshRef.current = true;
         setActiveTab('home');
+      } else if (auth.currentUser) {
+        const scrollTop = mainScrollRef.current?.scrollTop ?? 0;
+        const now = Date.now();
+        if (scrollTop > 40) {
+          lastHomeBackAtRef.current = 0;
+          homeGuardDisarmedRef.current = false;
+          mainScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+          refreshSectionRef.current();
+          try {
+            window.history.pushState({ conectNavKey: 'home-guard' }, '');
+          } catch {
+            // Ignore history restrictions
+          }
+        } else if (now - lastHomeBackAtRef.current > 2500) {
+          lastHomeBackAtRef.current = now;
+          homeGuardDisarmedRef.current = false;
+          mainScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+          refreshSectionRef.current();
+          pushToastRef.current({
+            id: `home-back-${now}`,
+            title: 'Latest feed loaded',
+            body: 'Showing newest posts. Press back again to exit.',
+            onTap: () => setToast(null),
+          });
+          try {
+            window.history.pushState({ conectNavKey: 'home-guard' }, '');
+          } catch {
+            // Ignore history restrictions
+          }
+        } else {
+          homeGuardDisarmedRef.current = true;
+        }
       }
     };
     window.addEventListener('popstate', handlePopState);
@@ -317,10 +358,25 @@ export default function App() {
       return;
     }
     if (navKey === 'home') return;
+    homeGuardDisarmedRef.current = false;
+    lastHomeBackAtRef.current = 0;
     if (window.history.state?.conectNavKey !== navKey) {
       window.history.pushState({ conectNavKey: navKey }, '');
     }
   }, [navKey]);
+
+  // Keep a single guard entry on Home so the first Back press refreshes & jumps to newest posts
+  useEffect(() => {
+    if (navKey !== 'home' || !fbUser || homeGuardDisarmedRef.current) return;
+    const state = window.history.state;
+    if (!state?.conectOverlayId && state?.conectNavKey !== 'home-guard') {
+      try {
+        window.history.pushState({ conectNavKey: 'home-guard' }, '');
+      } catch {
+        // Ignore history restrictions
+      }
+    }
+  }, [navKey, fbUser]);
 
   // Auth readiness gate (render immediately from Auth cache; sync Firestore profile in parallel)
   useEffect(() => {
@@ -931,6 +987,20 @@ export default function App() {
       setRefreshingSection(false);
     }
   }, [uid, refreshingSection, activeTab, viewUserUid, openPeerUid, openGroupId, comingSoon]);
+
+  useEffect(() => {
+    refreshSectionRef.current = () => {
+      void handleRefreshCurrentSection();
+    };
+  }, [handleRefreshCurrentSection]);
+
+  useEffect(() => {
+    if (!pendingHomeRefreshRef.current || navKey !== 'home' || !uid) return;
+    pendingHomeRefreshRef.current = false;
+    lastHomeBackAtRef.current = 0;
+    mainScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+    void handleRefreshCurrentSection();
+  }, [navKey, uid, handleRefreshCurrentSection]);
 
   const {
     pullDistance: mainPullDistance,
