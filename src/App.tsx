@@ -159,6 +159,7 @@ export default function App() {
   const [toast, setToast] = useState<ToastAlert | null>(null);
   const [refreshingSection, setRefreshingSection] = useState(false);
   const [chatRefreshTick, setChatRefreshTick] = useState(0);
+  const [reelsScrollTopTick, setReelsScrollTopTick] = useState(0);
 
   const {
     enabled: notificationsEnabled,
@@ -681,6 +682,11 @@ export default function App() {
   const handleRefreshCurrentSection = useCallback(async () => {
     if (!uid || refreshingSection) return;
     setRefreshingSection(true);
+    if (activeTab === 'explore' && !comingSoon && !viewUserUid) {
+      setReelsScrollTopTick((n) => n + 1);
+    } else if (!(activeTab === 'chat' && Boolean(openPeerUid) && !comingSoon && !viewUserUid)) {
+      mainScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+    }
     try {
       if (viewUserUid) {
         const [nextPosts, nextProfiles, nextFriends] = await Promise.all([
@@ -740,7 +746,7 @@ export default function App() {
     } finally {
       setRefreshingSection(false);
     }
-  }, [uid, refreshingSection, activeTab, viewUserUid]);
+  }, [uid, refreshingSection, activeTab, viewUserUid, openPeerUid, comingSoon]);
 
   const {
     pullDistance: mainPullDistance,
@@ -1080,6 +1086,7 @@ export default function App() {
                 onOpenUser={handleOpenUser}
                 onRefresh={handleRefreshCurrentSection}
                 refreshing={refreshingSection}
+                scrollTopTick={reelsScrollTopTick}
               />
             </div>
           ) : isInChatThread ? (

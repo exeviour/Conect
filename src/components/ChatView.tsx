@@ -169,7 +169,12 @@ export function ChatView({
     if (!refreshTick || !activeConvId || !hasExistingConv) return;
     let active = true;
     void fetchMessagesOnce(activeConvId).then((fresh) => {
-      if (active) setMessages(fresh);
+      if (active) {
+        setMessages(fresh);
+        requestAnimationFrame(() => {
+          bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
+        });
+      }
     });
     return () => {
       active = false;

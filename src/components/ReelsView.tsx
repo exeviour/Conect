@@ -38,6 +38,7 @@ interface ReelsViewProps {
   onOpenUser: (uid: string) => void;
   onRefresh?: () => void | Promise<void>;
   refreshing?: boolean;
+  scrollTopTick?: number;
 }
 
 interface ReelEntry {
@@ -54,6 +55,7 @@ export function ReelsView({
   onOpenUser,
   onRefresh,
   refreshing = false,
+  scrollTopTick = 0,
 }: ReelsViewProps) {
   const [muted, setMuted] = useState(true);
   const [openCommentsPostId, setOpenCommentsPostId] = useState<string | null>(null);
@@ -72,6 +74,11 @@ export function ReelsView({
     refreshing,
     onRefresh: onRefresh || (() => {}),
   });
+
+  useEffect(() => {
+    if (!scrollTopTick) return;
+    containerRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+  }, [scrollTopTick]);
 
   const reels: ReelEntry[] = [];
   for (const post of posts) {
