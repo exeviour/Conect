@@ -27,8 +27,9 @@ interface SealRequestBody {
 
 interface SendRequestBody {
   action: 'send';
-  targetUid: string;
-  kind: 'call' | 'message' | 'friend_request';
+  targetUid?: string;
+  groupId?: string;
+  kind: 'call' | 'message' | 'group_message' | 'friend_request' | 'friend_accepted';
   video?: boolean;
   preview?: string;
   callId?: string;
@@ -131,9 +132,16 @@ function sanitizeText(value: string, maxLen: number): string {
   return value.replace(/[\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, maxLen);
 }
 
+interface FirestoreFieldValue {
+  stringValue?: string;
+  arrayValue?: {
+    values?: { stringValue?: string }[];
+  };
+}
+
 interface FirestoreDoc {
   name?: string;
-  fields?: Record<string, { stringValue?: string }>;
+  fields?: Record<string, FirestoreFieldValue>;
 }
 
 async function fetchSenderDisplayName(uid: string, token: string): Promise<string> {
@@ -150,27 +158,88 @@ async function fetchSenderDisplayName(uid: string, token: string): Promise<strin
   }
 }
 
+async function fetchGroupForPush(
+  groupId: string,
+  senderUid: string,
+  token: string
+): Promise<{ name: string; recipientUids: string[] } | null> {
+  try {
+    const res = await fetch(`${FIRESTORE_BASE_URL}/groups/${encodeURIComponent(groupId)}`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (!res.ok) return null;
+    const doc = (await res.json()) as FirestoreDoc;
+    const rawName = doc.fields?.name?.stringValue || 'Group chat';
+    const rawValues = doc.fields?.memberIds?.arrayValue?.values || [];
+    const memberIds = rawValues
+      .map((v) => v.stringValue || '')
+      .filter((id) => SAFE_UID.test(id));
+    if (!memberIds.includes(senderUid)) return null;
+    const recipientUids = Array.from(new Set(memberIds.filter((id) => id !== senderUid))).slice(
+      0,
+      20
+    );
+    return {
+      name: sanitizeText(rawName, 80) || 'Group chat',
+      recipientUids,
+    };
+  } catch {
+    return null;
+  }
+}
+
 async function fetchTargetPushDocs(
   targetUid: string,
   token: string
-): Promise<{ deviceId: string; sealedSub: string }[]> {
-  const res = await fetch(
-    `${FIRESTORE_BASE_URL}/pushTargets/${encodeURIComponent(targetUid)}/devices?pageSize=10`,
-    { headers: { Authorization: `Bearer ${token}` } }
-  );
-  if (!res.ok) return [];
-  const json = (await res.json()) as { documents?: FirestoreDoc[] };
-  const docs = Array.isArray(json.documents) ? json.documents : [];
-  const out: { deviceId: string; sealedSub: string }[] = [];
-  for (const doc of docs) {
-    const sealedSub = doc.fields?.sealedSub?.stringValue || '';
-    const nameParts = (doc.name || '').split('/');
-    const deviceId = nameParts[nameParts.length - 1] || '';
-    if (sealedSub && SAFE_ID.test(deviceId)) {
-      out.push({ deviceId, sealedSub });
+): Promise<{ targetUid: string; deviceId: string; sealedSub: string }[]> {
+  try {
+    // Use :runQuery with ownerId == targetUid so Firestore's
+    // `allow list: if isSignedIn() && existing().ownerId == uid;` rule approves the query.
+    const res = await fetch(
+      `${FIRESTORE_BASE_URL}/pushTargets/${encodeURIComponent(targetUid)}:runQuery`,
+      {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          structuredQuery: {
+            from: [{ collectionId: 'devices', allDescendants: false }],
+            where: {
+              fieldFilter: {
+                field: { fieldPath: 'ownerId' },
+                op: 'EQUAL',
+                value: { stringValue: targetUid },
+              },
+            },
+            limit: 10,
+          },
+        }),
+      }
+    );
+    if (!res.ok) {
+      console.warn('fetchTargetPushDocs failed', { status: res.status });
+      return [];
     }
+    const rows = (await res.json()) as { document?: FirestoreDoc }[];
+    if (!Array.isArray(rows)) return [];
+    const out: { targetUid: string; deviceId: string; sealedSub: string }[] = [];
+    for (const row of rows) {
+      const doc = row?.document;
+      if (!doc) continue;
+      const sealedSub = doc.fields?.sealedSub?.stringValue || '';
+      const nameParts = (doc.name || '').split('/');
+      const deviceId = nameParts[nameParts.length - 1] || '';
+      if (sealedSub && SAFE_ID.test(deviceId)) {
+        out.push({ targetUid, deviceId, sealedSub });
+      }
+    }
+    return out;
+  } catch (err) {
+    console.warn('fetchTargetPushDocs error', err instanceof Error ? err.message : 'unknown');
+    return [];
   }
-  return out;
 }
 
 export async function GET(): Promise<Response> {
@@ -219,71 +288,128 @@ export async function POST(request: Request): Promise<Response> {
   }
 
   if (body.action === 'send') {
-    const targetUid = typeof body.targetUid === 'string' ? body.targetUid.trim() : '';
-    if (!SAFE_UID.test(targetUid) || targetUid === authInfo.uid) {
-      return Response.json({ error: 'Invalid recipient.' }, { status: 400 });
-    }
-    if (body.kind !== 'call' && body.kind !== 'message' && body.kind !== 'friend_request') {
+    const validKinds = new Set([
+      'call',
+      'message',
+      'group_message',
+      'friend_request',
+      'friend_accepted',
+    ]);
+    if (!validKinds.has(body.kind)) {
       return Response.json({ error: 'Invalid notification type.' }, { status: 400 });
     }
 
-    const [senderName, targetDevices] = await Promise.all([
-      fetchSenderDisplayName(authInfo.uid, authInfo.token),
-      fetchTargetPushDocs(targetUid, authInfo.token),
-    ]);
-
-    if (targetDevices.length === 0) {
-      return Response.json({ sent: 0, expiredDeviceIds: [] });
-    }
-
+    let senderName = 'Someone';
     let payloadObj: {
       title: string;
       body: string;
       tag: string;
       url: string;
+      kind: SendRequestBody['kind'];
+      callId?: string;
       requireInteraction: boolean;
       vibrate: number[];
     };
+    let targetDevices: { targetUid: string; deviceId: string; sealedSub: string }[] = [];
 
-    if (body.kind === 'call') {
-      const safeCallId =
-        typeof body.callId === 'string' && SAFE_ID.test(body.callId) ? body.callId : 'incoming';
+    if (body.kind === 'group_message') {
+      const groupId = typeof body.groupId === 'string' ? body.groupId.trim() : '';
+      if (!SAFE_ID.test(groupId)) {
+        return Response.json({ error: 'Invalid group.' }, { status: 400 });
+      }
+      const [name, groupInfo] = await Promise.all([
+        fetchSenderDisplayName(authInfo.uid, authInfo.token),
+        fetchGroupForPush(groupId, authInfo.uid, authInfo.token),
+      ]);
+      senderName = name;
+      if (!groupInfo || groupInfo.recipientUids.length === 0) {
+        return Response.json({ sent: 0, failed: 0, expiredDeviceIds: [] });
+      }
+      const deviceLists = await Promise.all(
+        groupInfo.recipientUids.map((uid) => fetchTargetPushDocs(uid, authInfo.token))
+      );
+      targetDevices = deviceLists.flat();
+      const preview = sanitizeText(typeof body.preview === 'string' ? body.preview : '', 120);
       payloadObj = {
-        title: body.video ? 'Incoming video call' : 'Incoming audio call',
-        body: `${senderName} is calling you on Conect`,
-        tag: `call-${safeCallId}`,
-        url: '/',
-        requireInteraction: true,
-        vibrate: [500, 200, 500, 200, 500],
-      };
-    } else if (body.kind === 'friend_request') {
-      payloadObj = {
-        title: 'Friend request',
-        body: `${senderName} sent you a friend request`,
-        tag: `req-${authInfo.uid}`,
-        url: '/',
+        title: groupInfo.name,
+        body: `${senderName}: ${preview || 'Sent a message'}`,
+        tag: `grp-${groupId}`,
+        url: `/?tab=chat&group=${encodeURIComponent(groupId)}`,
+        kind: 'group_message',
         requireInteraction: false,
         vibrate: [200, 100, 200],
       };
     } else {
-      const preview = sanitizeText(typeof body.preview === 'string' ? body.preview : '', 120);
-      payloadObj = {
-        title: senderName,
-        body: preview || 'Sent you a message',
-        tag: `msg-${authInfo.uid}`,
-        url: '/',
-        requireInteraction: false,
-        vibrate: [200, 100, 200],
-      };
+      const targetUid = typeof body.targetUid === 'string' ? body.targetUid.trim() : '';
+      if (!SAFE_UID.test(targetUid) || targetUid === authInfo.uid) {
+        return Response.json({ error: 'Invalid recipient.' }, { status: 400 });
+      }
+      const [name, devices] = await Promise.all([
+        fetchSenderDisplayName(authInfo.uid, authInfo.token),
+        fetchTargetPushDocs(targetUid, authInfo.token),
+      ]);
+      senderName = name;
+      targetDevices = devices;
+
+      if (body.kind === 'call') {
+        const safeCallId =
+          typeof body.callId === 'string' && SAFE_ID.test(body.callId) ? body.callId : 'incoming';
+        payloadObj = {
+          title: body.video ? 'Incoming video call' : 'Incoming audio call',
+          body: `${senderName} is calling you on Conect`,
+          tag: `call-${safeCallId}`,
+          url: `/?tab=chat&call=${encodeURIComponent(safeCallId)}`,
+          kind: 'call',
+          callId: safeCallId,
+          requireInteraction: true,
+          vibrate: [500, 200, 500, 200, 500],
+        };
+      } else if (body.kind === 'friend_request') {
+        payloadObj = {
+          title: 'Friend request',
+          body: `${senderName} sent you a friend request`,
+          tag: `req-${authInfo.uid}`,
+          url: '/?tab=chat&mode=Friends',
+          kind: 'friend_request',
+          requireInteraction: false,
+          vibrate: [200, 100, 200],
+        };
+      } else if (body.kind === 'friend_accepted') {
+        payloadObj = {
+          title: 'Friend request accepted',
+          body: `${senderName} accepted your friend request`,
+          tag: `acc-${authInfo.uid}`,
+          url: `/?tab=chat&peer=${encodeURIComponent(authInfo.uid)}`,
+          kind: 'friend_accepted',
+          requireInteraction: false,
+          vibrate: [150, 80, 150],
+        };
+      } else {
+        const preview = sanitizeText(typeof body.preview === 'string' ? body.preview : '', 120);
+        payloadObj = {
+          title: senderName,
+          body: preview || 'Sent you a message',
+          tag: `msg-${authInfo.uid}`,
+          url: `/?tab=chat&peer=${encodeURIComponent(authInfo.uid)}`,
+          kind: 'message',
+          requireInteraction: false,
+          vibrate: [200, 100, 200],
+        };
+      }
+    }
+
+    if (targetDevices.length === 0) {
+      return Response.json({ sent: 0, failed: 0, expiredDeviceIds: [] });
     }
 
     setVapidDetails(config.subject, config.publicKey, config.privateKey);
     const payloadString = JSON.stringify(payloadObj);
     const expiredDeviceIds: string[] = [];
     let sent = 0;
+    let failed = 0;
 
     await Promise.allSettled(
-      targetDevices.map(async ({ deviceId, sealedSub }) => {
+      targetDevices.map(async ({ targetUid, deviceId, sealedSub }) => {
         const sub = unsealSubscription(targetUid, sealedSub, config.privateKey);
         if (!sub) {
           expiredDeviceIds.push(deviceId);
@@ -291,23 +417,26 @@ export async function POST(request: Request): Promise<Response> {
         }
         try {
           await sendNotification(sub, payloadString, {
-            TTL: body.kind === 'call' ? 45 : 3600,
-            urgency: body.kind === 'call' ? 'high' : 'normal',
+            TTL: body.kind === 'call' ? 60 : 86400,
+            // High urgency ensures Android Doze delivers notifications promptly even when the app is closed.
+            urgency: 'high',
           });
           sent += 1;
         } catch (err) {
+          failed += 1;
           const statusCode =
             err && typeof err === 'object' && 'statusCode' in err
               ? Number((err as { statusCode?: number }).statusCode)
               : 0;
-          if (statusCode === 404 || statusCode === 410) {
+          console.warn('web-push delivery failed', { statusCode });
+          if (statusCode === 404 || statusCode === 410 || statusCode === 403) {
             expiredDeviceIds.push(deviceId);
           }
         }
       })
     );
 
-    return Response.json({ sent, expiredDeviceIds });
+    return Response.json({ sent, failed, expiredDeviceIds });
   }
 
   return Response.json({ error: 'Unknown push action.' }, { status: 400 });

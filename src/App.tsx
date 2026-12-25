@@ -247,6 +247,85 @@ export default function App() {
     pushToastRef.current = pushToast;
   });
 
+  const applyNotificationUrl = useCallback((rawUrl: string) => {
+    try {
+      const parsed = new URL(rawUrl, window.location.origin);
+      const params = parsed.searchParams;
+      const tab = params.get('tab');
+      const peer = params.get('peer');
+      const group = params.get('group');
+      const mode = params.get('mode');
+      const callId = params.get('call');
+      if (!tab && !peer && !group && !mode && !callId) return false;
+
+      setToast(null);
+      setViewUserUid(null);
+      setComingSoon(null);
+
+      if (callId) {
+        setActiveTab('chat');
+        setChatViewMode('Calls');
+        setActiveCallId(callId);
+      } else if (group) {
+        setOpenPeerUid('');
+        setChatViewMode('Group');
+        setOpenGroupId(group);
+        setActiveTab('chat');
+      } else if (peer) {
+        setOpenGroupId('');
+        setChatViewMode('Messages');
+        setOpenPeerUid(peer);
+        setActiveTab('chat');
+      } else if (mode === 'Friends' || mode === 'Messages' || mode === 'Calls' || mode === 'Group') {
+        setOpenPeerUid('');
+        setOpenGroupId('');
+        setChatViewMode(mode);
+        setActiveTab('chat');
+      } else if (tab === 'home' || tab === 'chat' || tab === 'explore' || tab === 'pay' || tab === 'profile') {
+        setActiveTab(tab);
+      }
+      return true;
+    } catch {
+      return false;
+    }
+  }, []);
+
+  // Consume notification deep-link query params on cold launch
+  const currentUid = fbUser?.uid;
+  useEffect(() => {
+    if (!currentUid) return;
+    try {
+      const search = window.location.search;
+      if (!search) return;
+      const params = new URLSearchParams(search);
+      const hasNotifParam =
+        params.has('peer') || params.has('group') || params.has('mode') || params.has('call');
+      if (!hasNotifParam) return;
+      applyNotificationUrl(window.location.href);
+      ['tab', 'peer', 'group', 'mode', 'call'].forEach((k) => params.delete(k));
+      const nextQuery = params.toString();
+      const nextUrl = `${window.location.pathname}${nextQuery ? `?${nextQuery}` : ''}${window.location.hash}`;
+      window.history.replaceState(window.history.state, '', nextUrl);
+    } catch {
+      // Ignore malformed URLs
+    }
+  }, [currentUid, applyNotificationUrl]);
+
+  // Route warm taps on system notifications delivered by push-sw.js
+  useEffect(() => {
+    if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return;
+    const onSwMessage = (event: MessageEvent) => {
+      const data = event.data as { type?: string; url?: string } | null;
+      if (data?.type === 'conect-notification-click' && typeof data.url === 'string') {
+        applyNotificationUrl(data.url);
+      }
+    };
+    navigator.serviceWorker.addEventListener('message', onSwMessage);
+    return () => {
+      navigator.serviceWorker.removeEventListener('message', onSwMessage);
+    };
+  }, [applyNotificationUrl]);
+
   useEffect(() => {
     navStateRef.current = {
       activeTab,
@@ -845,7 +924,9 @@ export default function App() {
               setActiveTab('chat');
             },
           });
-          void showSystemNotification(senderName, preview, `msg-${c.id}`);
+          void showSystemNotification(senderName, preview, `msg-${c.id}`, {
+            url: `/?tab=chat&peer=${encodeURIComponent(peerUid)}`,
+          });
         }
       }
     });
@@ -881,7 +962,9 @@ export default function App() {
               setActiveTab('chat');
             },
           });
-          void showSystemNotification(g.name, preview, `grp-${g.id}`);
+          void showSystemNotification(g.name, preview, `grp-${g.id}`, {
+            url: `/?tab=chat&group=${encodeURIComponent(g.id)}`,
+          });
         }
       }
     });
@@ -916,7 +999,8 @@ export default function App() {
         void showSystemNotification(
           'Friend request',
           `${senderName} sent you a friend request`,
-          `req-${f.id}`
+          `req-${f.id}`,
+          { url: '/?tab=chat&mode=Friends' }
         );
       }
     });
@@ -937,7 +1021,11 @@ export default function App() {
             c.video ? 'Incoming video call' : 'Incoming audio call',
             `${callerName} is calling you on Conect`,
             `call-${c.id}`,
-            { requireInteraction: true, vibrate: [400, 200, 400, 200, 400] }
+            {
+              requireInteraction: true,
+              vibrate: [400, 200, 400, 200, 400],
+              url: `/?tab=chat&call=${encodeURIComponent(c.id)}`,
+            }
           );
         }
       });
@@ -951,7 +1039,11 @@ export default function App() {
           c.video ? 'Incoming video call' : 'Incoming audio call',
           `${callerName} is calling you on Conect`,
           `call-${c.id}`,
-          { requireInteraction: true, vibrate: [400, 200, 400, 200, 400] }
+          {
+            requireInteraction: true,
+            vibrate: [400, 200, 400, 200, 400],
+            url: `/?tab=chat&call=${encodeURIComponent(c.id)}`,
+          }
         );
       }
     });
@@ -1187,8 +1279,22 @@ export default function App() {
     if (res === 'enabled') {
       pushToast({
         id: 'notif_on',
-        title: 'Notifications enabled',
-        body: 'You will be notified of new messages, requests, and calls.',
+        title: 'Background alerts enabled',
+        body: 'You will receive alerts for messages, groups, requests, and calls even when the app is closed.',
+        onTap: () => setToast(null),
+      });
+    } else if (res === 'enabled_foreground') {
+      pushToast({
+        id: 'notif_fg',
+        title: 'Alerts enabled in-app',
+        body: 'Push keys are not configured on the server yet, so alerts only appear while the app is open.',
+        onTap: () => setToast(null),
+      });
+    } else if (res === 'enabled_retry') {
+      pushToast({
+        id: 'notif_retry',
+        title: 'Alerts turned on (syncing)',
+        body: 'Background push setup will retry automatically when your connection and app service are ready.',
         onTap: () => setToast(null),
       });
     } else if (res === 'disabled') {

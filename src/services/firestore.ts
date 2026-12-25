@@ -1590,6 +1590,7 @@ export async function sendGroupMessage(
     }
     batch.set(msgRef, msgPayload);
     await batch.commit();
+    sendPushAlert({ kind: 'group_message', groupId, preview: cleanText });
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, `groups/${groupId}`);
   }

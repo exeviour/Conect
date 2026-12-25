@@ -56,7 +56,7 @@ export default defineConfig(({command}) => {
         },
         workbox: {
           maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
-          importScripts: ['/push-sw.js?v=2'],
+          importScripts: ['/push-sw.js?v=3'],
           globPatterns: [
             '**/*.{js,css,html,ico,svg,woff,woff2}',
             'pwa-*.png',
