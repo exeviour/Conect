@@ -37,6 +37,7 @@ interface ReelsViewProps {
   onRefresh?: () => void | Promise<void>;
   refreshing?: boolean;
   scrollTopTick?: number;
+  onScrollTopChange?: (scrollTop: number) => void;
 }
 
 interface ReelEntry {
@@ -54,6 +55,7 @@ export function ReelsView({
   onRefresh,
   refreshing = false,
   scrollTopTick = 0,
+  onScrollTopChange,
 }: ReelsViewProps) {
   const [muted, setMuted] = useState(true);
   const [openCommentsPostId, setOpenCommentsPostId] = useState<string | null>(null);
@@ -230,6 +232,7 @@ export function ReelsView({
       <div
         ref={containerRef}
         {...pullHandlers}
+        onScroll={(e) => onScrollTopChange?.(e.currentTarget.scrollTop)}
         className="h-full overflow-y-auto overscroll-y-contain snap-y snap-mandatory no-scrollbar"
       >
         {reels.map((entry) => {

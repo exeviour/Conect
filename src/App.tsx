@@ -231,9 +231,10 @@ export default function App() {
     } | null,
   });
   const fromPopStateRef = useRef(false);
-  const lastHomeBackAtRef = useRef(0);
+  const lastTabBackRef = useRef<{ tab: TabId; at: number }>({ tab: 'home', at: 0 });
   const homeGuardDisarmedRef = useRef(false);
   const pendingHomeRefreshRef = useRef(false);
+  const reelsScrollTopRef = useRef(0);
   const refreshSectionRef = useRef<() => void>(() => {});
 
   const pushToast = (alert: ToastAlert) => {
@@ -296,15 +297,80 @@ export default function App() {
       } else if (s.activeTab === 'edit') {
         fromPopStateRef.current = true;
         setActiveTab('profile');
-      } else if (s.activeTab !== 'home') {
-        fromPopStateRef.current = true;
-        pendingHomeRefreshRef.current = true;
-        setActiveTab('home');
+      } else if (s.activeTab !== 'home' && auth.currentUser) {
+        const isReelsTab = s.activeTab === 'explore';
+        const scrollTop = isReelsTab
+          ? reelsScrollTopRef.current
+          : (mainScrollRef.current?.scrollTop ?? 0);
+        const now = Date.now();
+        const sectionToastMeta: Record<string, { title: string; body: string }> = {
+          chat: {
+            title: 'Chat refreshed',
+            body: 'Showing latest messages. Press back again for Home.',
+          },
+          explore: {
+            title: 'Latest reels loaded',
+            body: 'Showing newest reels. Press back again for Home.',
+          },
+          pay: {
+            title: 'Market refreshed',
+            body: 'Showing latest listings. Press back again for Home.',
+          },
+          profile: {
+            title: 'Profile refreshed',
+            body: 'Showing latest posts. Press back again for Home.',
+          },
+        };
+        const meta = sectionToastMeta[s.activeTab];
+
+        if (scrollTop > 40) {
+          lastTabBackRef.current = { tab: s.activeTab, at: 0 };
+          refreshSectionRef.current();
+          if (isReelsTab) {
+            reelsScrollTopRef.current = 0;
+            setReelsScrollTopTick((n) => n + 1);
+          } else {
+            mainScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+          }
+          try {
+            window.history.pushState({ conectNavKey: s.activeTab }, '');
+          } catch {
+            // Ignore history restrictions
+          }
+        } else if (
+          meta &&
+          (now - lastTabBackRef.current.at > 2500 || lastTabBackRef.current.tab !== s.activeTab)
+        ) {
+          lastTabBackRef.current = { tab: s.activeTab, at: now };
+          refreshSectionRef.current();
+          if (isReelsTab) {
+            reelsScrollTopRef.current = 0;
+            setReelsScrollTopTick((n) => n + 1);
+          } else {
+            mainScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+          }
+          pushToastRef.current({
+            id: `tab-back-${s.activeTab}-${now}`,
+            title: meta.title,
+            body: meta.body,
+            onTap: () => setToast(null),
+          });
+          try {
+            window.history.pushState({ conectNavKey: s.activeTab }, '');
+          } catch {
+            // Ignore history restrictions
+          }
+        } else {
+          lastTabBackRef.current = { tab: 'home', at: 0 };
+          fromPopStateRef.current = true;
+          pendingHomeRefreshRef.current = true;
+          setActiveTab('home');
+        }
       } else if (auth.currentUser) {
         const scrollTop = mainScrollRef.current?.scrollTop ?? 0;
         const now = Date.now();
         if (scrollTop > 40) {
-          lastHomeBackAtRef.current = 0;
+          lastTabBackRef.current = { tab: 'home', at: 0 };
           homeGuardDisarmedRef.current = false;
           mainScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
           refreshSectionRef.current();
@@ -313,8 +379,11 @@ export default function App() {
           } catch {
             // Ignore history restrictions
           }
-        } else if (now - lastHomeBackAtRef.current > 2500) {
-          lastHomeBackAtRef.current = now;
+        } else if (
+          now - lastTabBackRef.current.at > 2500 ||
+          lastTabBackRef.current.tab !== 'home'
+        ) {
+          lastTabBackRef.current = { tab: 'home', at: now };
           homeGuardDisarmedRef.current = false;
           mainScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
           refreshSectionRef.current();
@@ -359,7 +428,8 @@ export default function App() {
     }
     if (navKey === 'home') return;
     homeGuardDisarmedRef.current = false;
-    lastHomeBackAtRef.current = 0;
+    lastTabBackRef.current = { tab: activeTab, at: 0 };
+    if (navKey !== 'explore') reelsScrollTopRef.current = 0;
     if (window.history.state?.conectNavKey !== navKey) {
       window.history.pushState({ conectNavKey: navKey }, '');
     }
@@ -997,7 +1067,7 @@ export default function App() {
   useEffect(() => {
     if (!pendingHomeRefreshRef.current || navKey !== 'home' || !uid) return;
     pendingHomeRefreshRef.current = false;
-    lastHomeBackAtRef.current = 0;
+    lastTabBackRef.current = { tab: 'home', at: 0 };
     mainScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
     void handleRefreshCurrentSection();
   }, [navKey, uid, handleRefreshCurrentSection]);
@@ -1354,6 +1424,9 @@ export default function App() {
                 onRefresh={handleRefreshCurrentSection}
                 refreshing={refreshingSection}
                 scrollTopTick={reelsScrollTopTick}
+                onScrollTopChange={(y) => {
+                  reelsScrollTopRef.current = y;
+                }}
               />
             </div>
           ) : isInChatThread ? (
