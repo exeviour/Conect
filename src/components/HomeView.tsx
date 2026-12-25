@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Loader2, Plus } from 'lucide-react';
 import type { CloudPost, MediaRect, PublicProfile } from '../types';
 import { createCloudPost } from '../services/firestore';
@@ -36,11 +36,43 @@ export function HomeView({
   const storyInputRef = useRef<HTMLInputElement>(null);
   const [notice, setNotice] = useState('');
   const [uploadingStory, setUploadingStory] = useState(false);
+  const [now, setNow] = useState(() => Date.now());
 
-  const now = Date.now();
-  const stories = posts.filter(
-    (p) => p.kind === 'story' && p.media.length > 0 && now - p.createdAtMs < 864e5
+  useEffect(() => {
+    const id = window.setInterval(() => setNow(Date.now()), 60_000);
+    return () => window.clearInterval(id);
+  }, []);
+
+  const STORY_TTL_MS = 86_400_000;
+  const activeStories = posts.filter(
+    (p) => p.kind === 'story' && p.media.length > 0 && now - p.createdAtMs < STORY_TTL_MS
   );
+
+  // Compile all active (<24h) stories from the same person into one card (oldest -> newest inside the card)
+  const storyGroupsMap = new Map<
+    string,
+    { authorId: string; posts: CloudPost[]; latestPost: CloudPost; totalSlides: number }
+  >();
+  activeStories.forEach((p) => {
+    const existing = storyGroupsMap.get(p.authorId);
+    if (existing) {
+      existing.posts.push(p);
+      existing.totalSlides += p.media.length;
+    } else {
+      storyGroupsMap.set(p.authorId, {
+        authorId: p.authorId,
+        posts: [p],
+        latestPost: p,
+        totalSlides: p.media.length,
+      });
+    }
+  });
+  const storyGroups = Array.from(storyGroupsMap.values()).map((g) => ({
+    ...g,
+    posts: [...g.posts].sort((a, b) => a.createdAtMs - b.createdAtMs),
+  }));
+  const orderedStoryPosts = storyGroups.flatMap((g) => g.posts);
+
   const feed = posts.filter((p) => p.kind === 'post' || p.kind === 'reel');
   const mediaFeed = feed.filter((p) => p.media.length > 0);
 
@@ -58,17 +90,18 @@ export function HomeView({
       return;
     }
     setUploadingStory(true);
-    setNotice('Uploading story...');
+    setNotice(files.length > 1 ? `Uploading ${files.length} stories...` : 'Uploading story...');
     try {
+      const uploadedMedia = [];
       for (const file of files) {
-        const uploaded = await uploadMediaFile(me.uid, 'posts', file);
-        await createCloudPost({
-          author: me,
-          kind: 'story',
-          text: '',
-          media: [uploaded],
-        });
+        uploadedMedia.push(await uploadMediaFile(me.uid, 'posts', file));
       }
+      await createCloudPost({
+        author: me,
+        kind: 'story',
+        text: '',
+        media: uploadedMedia,
+      });
       setNotice('');
     } catch (err) {
       setNotice(
@@ -125,16 +158,21 @@ export function HomeView({
           onChange={handleStoryPick}
         />
 
-        {stories.map((story, idx) => {
-          const media = story.media[0];
-          const author = profilesMap[story.authorId];
-          const authorName = author?.displayName || story.authorName;
-          const authorAvatar = author?.avatarUrl || story.authorAvatar;
+        {storyGroups.map((group, groupIdx) => {
+          const media =
+            group.latestPost.media[group.latestPost.media.length - 1] || group.latestPost.media[0];
+          const author = profilesMap[group.authorId];
+          const authorName = author?.displayName || group.latestPost.authorName;
+          const authorAvatar = author?.avatarUrl || group.latestPost.authorAvatar;
+          const startSlideIndex = storyGroups
+            .slice(0, groupIdx)
+            .reduce((n, g) => n + g.totalSlides, 0);
+
           return (
             <button
-              key={story.id}
+              key={group.authorId}
               type="button"
-              onClick={() => onViewStories(stories, idx)}
+              onClick={() => onViewStories(orderedStoryPosts, startSlideIndex)}
               className="relative flex-none w-[108px] h-[172px] rounded-2xl overflow-hidden bg-[var(--c-raised)] cursor-pointer"
             >
               {media.type === 'video' ? (
@@ -158,6 +196,11 @@ export function HomeView({
                 size="xs"
                 className="absolute top-2 left-2 ring-2 ring-[#1c7c0f]"
               />
+              {group.totalSlides > 1 && (
+                <span className="absolute top-2 right-2 min-w-[20px] h-5 px-1.5 rounded-full bg-black/70 text-white text-[10px] font-bold flex items-center justify-center tabular-nums">
+                  {group.totalSlides}
+                </span>
+              )}
               <span className="absolute inset-x-2 bottom-2 text-left text-xs font-semibold text-white truncate">
                 {authorName}
               </span>

@@ -482,17 +482,22 @@ export function ProfileView({
     const files = Array.from(e.target.files || []);
     e.target.value = '';
     if (!files.length) return;
+    if (files.length > 10) {
+      setSaveNotice('Choose up to 10 files.');
+      return;
+    }
     setSaveNotice(`Uploading ${kind}...`);
     try {
+      const uploadedMedia = [];
       for (const file of files) {
-        const uploaded = await uploadMediaFile(me.uid, 'posts', file);
-        await createCloudPost({
-          author: me,
-          kind,
-          text: '',
-          media: [uploaded],
-        });
+        uploadedMedia.push(await uploadMediaFile(me.uid, 'posts', file));
       }
+      await createCloudPost({
+        author: me,
+        kind,
+        text: '',
+        media: uploadedMedia,
+      });
       setSaveNotice('');
     } catch (err) {
       setSaveNotice(
@@ -850,11 +855,14 @@ export function ProfileView({
 
               {highlights.map((h, idx) => {
                 const media = h.media[0];
+                const startSlide = highlights
+                  .slice(0, idx)
+                  .reduce((n, item) => n + item.media.length, 0);
                 return (
                   <button
                     key={h.id}
                     type="button"
-                    onClick={() => onViewStories(highlights, idx)}
+                    onClick={() => onViewStories(highlights, startSlide)}
                     className="relative flex-none w-[108px] h-[168px] rounded-2xl overflow-hidden bg-[var(--c-raised)] cursor-pointer"
                   >
                     {media.type === 'video' ? (
