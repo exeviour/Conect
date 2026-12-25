@@ -7,21 +7,19 @@ import {
   MessageCircle,
   MessageSquareWarning,
   MoreVertical,
-  Share2,
   ThumbsUp,
   X,
 } from 'lucide-react';
 import type { CloudPost, MediaRect, PublicProfile } from '../types';
 import {
-  incrementPostShare,
   isPostLikedByUser,
   submitContentReport,
   toggleBookmark,
   togglePostLike,
 } from '../services/firestore';
 import { downloadRemoteMedia } from '../services/media';
-import { getPublicAppOrigin } from '../utils/storage';
 import { CommentsPanel } from './CommentsPanel';
+import { ShareSheet } from './ShareSheet';
 
 interface MediaMenuSheetProps {
   isVideo: boolean;
@@ -376,7 +374,7 @@ function MediaPostSlide({
               aria-label="Share"
               className="flex items-center gap-1.5 min-h-[38px] px-2 rounded-lg text-[13px] font-medium text-white/95 hover:bg-white/10 cursor-pointer"
             >
-              <Share2 className="w-5 h-5" />
+              <Forward className="w-5 h-5" />
               <span className="tabular-nums">{post.sharesCount}</span>
             </button>
 
@@ -434,6 +432,7 @@ export function MediaViewer({
     null
   );
   const [commentsPostId, setCommentsPostId] = useState<string | null>(null);
+  const [sharePost, setSharePost] = useState<CloudPost | null>(null);
   const [toast, setToast] = useState('');
 
   const initialTransform = useMemo(() => {
@@ -550,29 +549,8 @@ export function MediaViewer({
     }
   };
 
-  const handleShareExternal = async (post: CloudPost, mediaIdx: number) => {
-    const authorName = profilesMap[post.authorId]?.displayName || post.authorName;
-    const activeMedia = post.media?.[mediaIdx];
-    const shareText = `${authorName} on Conect${post.text ? `: ${post.text}` : ''}`;
-    try {
-      if (navigator.share) {
-        await navigator.share({
-          text: shareText,
-          url: activeMedia?.url?.startsWith('http') ? activeMedia.url : getPublicAppOrigin(),
-        });
-        void incrementPostShare(post.id);
-        return;
-      }
-    } catch {
-      // Fall through to clipboard copy
-    }
-    try {
-      await navigator.clipboard.writeText(shareText);
-      void incrementPostShare(post.id);
-      showToast('Copied text to share.');
-    } catch {
-      showToast('Could not share on this device.');
-    }
+  const handleOpenShare = (post: CloudPost) => {
+    setSharePost(post);
   };
 
   const handleSaveToPhone = async (post: CloudPost, mediaIdx: number) => {
@@ -633,7 +611,7 @@ export function MediaViewer({
               onToggleLike={() => void handleToggleLike(post)}
               onToggleSave={() => void handleToggleSave(post)}
               onOpenComments={() => setCommentsPostId(post.id)}
-              onShare={(mIdx) => void handleShareExternal(post, mIdx)}
+              onShare={() => handleOpenShare(post)}
               onOpenMenu={(mIdx) => setMenuTarget({ post, mediaIndex: mIdx })}
               onOpenUser={() => onOpenUser(post.authorId)}
               onClose={handleRequestClose}
@@ -659,6 +637,18 @@ export function MediaViewer({
         />
       )}
 
+      {sharePost && (
+        <ShareSheet
+          post={sharePost}
+          authorName={profilesMap[sharePost.authorId]?.displayName || sharePost.authorName}
+          authorAvatar={profilesMap[sharePost.authorId]?.avatarUrl || sharePost.authorAvatar}
+          me={me}
+          profilesMap={profilesMap}
+          onClose={() => setSharePost(null)}
+          onSharedFeedback={(msg) => showToast(msg)}
+        />
+      )}
+
       {menuTarget && (
         <MediaMenuSheet
           isVideo={menuTarget.post.media?.[menuTarget.mediaIndex]?.type === 'video'}
@@ -670,7 +660,7 @@ export function MediaViewer({
           onShareExternal={() => {
             const t = menuTarget;
             setMenuTarget(null);
-            void handleShareExternal(t.post, t.mediaIndex);
+            handleOpenShare(t.post);
           }}
           onReport={() => {
             const t = menuTarget;

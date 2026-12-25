@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Bookmark, MessageCircle, Play, Share2, ThumbsUp, Trash2 } from 'lucide-react';
+import { Bookmark, Forward, MessageCircle, Play, ThumbsUp, Trash2 } from 'lucide-react';
 import type { CloudPost, MediaEntry, MediaRect, PublicProfile } from '../types';
 import {
   deleteCloudPost,
@@ -317,7 +317,7 @@ export function PostCard({
           title="Share"
           className="flex items-center gap-1.5 min-h-[40px] px-3 rounded-lg text-sm font-medium text-[var(--c-text-muted)] hover:bg-[var(--c-raised)] transition-colors cursor-pointer"
         >
-          <Share2 className="w-5 h-5" />
+          <Forward className="w-5 h-5" />
           <span className="tabular-nums">{post.sharesCount}</span>
         </button>
 
@@ -353,6 +353,7 @@ export function PostCard({
           authorName={authorName}
           authorAvatar={authorAvatar}
           me={me}
+          profilesMap={profilesMap}
           onClose={() => setShareOpen(false)}
           onSharedFeedback={(msg) => setFeedback(msg)}
         />

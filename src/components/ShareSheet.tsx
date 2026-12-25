@@ -1,11 +1,12 @@
-import { useEffect, useRef, useState, type TouchEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type TouchEvent } from 'react';
 import { createPortal } from 'react-dom';
-import { Check, CirclePlus, Copy, Loader2, Play, Repeat2, X } from 'lucide-react';
+import { Check, CirclePlus, Copy, Loader2, Play, Repeat2, Search, X } from 'lucide-react';
 import type { CloudPost, PublicProfile, SharedFromRef } from '../types';
-import { createCloudPost, incrementPostShare } from '../services/firestore';
+import { createCloudPost, incrementPostShare, sendPostToFriendMessage } from '../services/firestore';
 import { getFriendlyError } from '../lib/firebase';
 import { registerOverlayBack } from '../utils/overlayBack';
 import { getPublicAppOrigin } from '../utils/storage';
+import { Avatar } from './Avatar';
 import { ShareAppsGrid } from './ShareAppsGrid';
 
 interface ShareSheetProps {
@@ -13,6 +14,7 @@ interface ShareSheetProps {
   authorName: string;
   authorAvatar?: string;
   me: PublicProfile;
+  profilesMap?: Record<string, PublicProfile>;
   onClose: () => void;
   onSharedFeedback?: (msg: string) => void;
 }
@@ -22,10 +24,14 @@ export function ShareSheet({
   authorName,
   authorAvatar,
   me,
+  profilesMap,
   onClose,
   onSharedFeedback,
 }: ShareSheetProps) {
   const [busyAction, setBusyAction] = useState<'feed' | 'story' | null>(null);
+  const [sendingToUid, setSendingToUid] = useState<string | null>(null);
+  const [sentToUids, setSentToUids] = useState<Set<string>>(() => new Set());
+  const [friendQuery, setFriendQuery] = useState('');
   const [copied, setCopied] = useState(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState('');
@@ -168,6 +174,49 @@ export function ShareSheet({
     }
   };
 
+  const friendList = useMemo(() => {
+    if (!profilesMap) return [];
+    const q = friendQuery.trim().toLowerCase();
+    return Object.values(profilesMap)
+      .filter((p) => p && p.uid && p.uid !== me.uid)
+      .filter((p) => !q || p.displayName.toLowerCase().includes(q))
+      .sort((a, b) => a.displayName.localeCompare(b.displayName))
+      .slice(0, 30);
+  }, [profilesMap, me.uid, friendQuery]);
+
+  const totalOtherUsers = useMemo(() => {
+    if (!profilesMap) return 0;
+    return Object.keys(profilesMap).filter((uid) => uid !== me.uid).length;
+  }, [profilesMap, me.uid]);
+
+  const handleSendToFriend = async (friend: PublicProfile) => {
+    if (sendingToUid === friend.uid || sentToUids.has(friend.uid)) return;
+    setSendingToUid(friend.uid);
+    setErrorMsg('');
+    setStatusMsg(null);
+    try {
+      const msgText =
+        originalText ||
+        `Shared ${originalAuthorName}'s ${
+          firstMedia?.type === 'video' ? 'video' : firstMedia ? 'photo' : 'post'
+        }`;
+      const msgMedia = firstMedia ? { url: firstMedia.url, type: firstMedia.type } : null;
+      await sendPostToFriendMessage(me.uid, friend.uid, msgText, msgMedia);
+      countShareOnce();
+      setSentToUids((prev) => {
+        const next = new Set(prev);
+        next.add(friend.uid);
+        return next;
+      });
+      setStatusMsg(`Sent to ${friend.displayName}.`);
+      onSharedFeedback?.(`Sent to ${friend.displayName}.`);
+    } catch (err) {
+      setErrorMsg(getFriendlyError(err, `Could not send to ${friend.displayName}.`));
+    } finally {
+      setSendingToUid(null);
+    }
+  };
+
   const handleCopy = async () => {
     setErrorMsg('');
     try {
@@ -265,6 +314,72 @@ export function ShareSheet({
               </p>
             </div>
           </div>
+
+          {/* Send directly to friends in Conect Message */}
+          {totalOtherUsers > 0 && (
+            <div className="space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-xs font-semibold text-[var(--c-text-muted)]">Send in message</p>
+                {totalOtherUsers > 5 && (
+                  <label className="relative flex items-center">
+                    <Search className="w-3.5 h-3.5 text-[var(--c-text-dim)] absolute left-2.5 pointer-events-none" />
+                    <input
+                      type="text"
+                      value={friendQuery}
+                      onChange={(e) => setFriendQuery(e.target.value)}
+                      placeholder="Find friend"
+                      aria-label="Find friend to send to"
+                      className="h-8 w-36 pl-7 pr-2.5 rounded-full bg-[var(--c-raised)] border border-[var(--c-line-subtle)] text-xs text-[var(--c-text)] placeholder:text-[var(--c-text-dim)] focus:outline-none focus:border-[var(--c-accent-bright)]"
+                    />
+                  </label>
+                )}
+              </div>
+
+              {friendList.length === 0 ? (
+                <p className="text-xs text-[var(--c-text-dim)] py-1">No matching friends found.</p>
+              ) : (
+                <div className="flex gap-3 overflow-x-auto no-scrollbar pb-1">
+                  {friendList.map((friend) => {
+                    const isSending = sendingToUid === friend.uid;
+                    const isSent = sentToUids.has(friend.uid);
+                    const firstName = friend.displayName.split(/\s+/)[0] || friend.displayName;
+                    return (
+                      <button
+                        key={friend.uid}
+                        type="button"
+                        disabled={isSending || isSent}
+                        onClick={() => void handleSendToFriend(friend)}
+                        className="flex-none w-[64px] flex flex-col items-center gap-1.5 cursor-pointer disabled:cursor-default group"
+                      >
+                        <span className="relative">
+                          <Avatar name={friend.displayName} src={friend.avatarUrl} size="md" />
+                          {isSending && (
+                            <span className="absolute inset-0 rounded-full bg-black/55 flex items-center justify-center text-white">
+                              <Loader2 className="w-4 h-4 animate-spin" />
+                            </span>
+                          )}
+                          {isSent && (
+                            <span className="absolute -bottom-0.5 -right-0.5 w-5 h-5 rounded-full bg-[#1c7c0f] border-2 border-[var(--c-surface)] text-white flex items-center justify-center">
+                              <Check className="w-3 h-3" />
+                            </span>
+                          )}
+                        </span>
+                        <span
+                          className={`text-[11px] leading-tight truncate max-w-full ${
+                            isSent
+                              ? 'font-semibold text-[var(--c-accent-bright)]'
+                              : 'font-medium text-[var(--c-text)] group-hover:underline'
+                          }`}
+                        >
+                          {isSent ? 'Sent' : firstName}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
 
           {/* In-app Conect sharing: Story & Feed (keeps original text) */}
           <div className="space-y-2">

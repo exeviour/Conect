@@ -26,6 +26,17 @@ export function formatCompactRelativeTime(timestampMs: number, nowMs = Date.now(
   return `${Math.floor(diffWk / 52)}y`;
 }
 
+export function formatCompactCount(count: number): string {
+  const n = Math.max(0, Math.floor(count || 0));
+  if (n < 1000) return String(n);
+  if (n < 1_000_000) {
+    const val = n / 1000;
+    return val >= 10 || Number.isInteger(val) ? `${Math.round(val)}k` : `${val.toFixed(1)}k`;
+  }
+  const val = n / 1_000_000;
+  return val >= 10 || Number.isInteger(val) ? `${Math.round(val)}m` : `${val.toFixed(1)}m`;
+}
+
 export function getPersonInitial(name: string): string {
   const clean = name.trim();
   return (clean[0] || '?').toUpperCase();

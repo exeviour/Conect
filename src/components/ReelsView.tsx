@@ -1,13 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   Bookmark,
+  Forward,
   Loader2,
   MessageCircle,
   MoreVertical,
   RefreshCw,
-  Share2,
   ThumbsUp,
-  Trash2,
   Upload,
   Volume2,
   VolumeX,
@@ -15,8 +14,6 @@ import {
 import type { CloudPost, MediaEntry, PublicProfile } from '../types';
 import {
   createCloudPost,
-  deleteCloudPost,
-  incrementPostShare,
   isPostLikedByUser,
   submitContentReport,
   toggleBookmark,
@@ -24,10 +21,12 @@ import {
 } from '../services/firestore';
 import { downloadRemoteMedia, uploadMediaFile } from '../services/media';
 import { getFriendlyError } from '../lib/firebase';
+import { formatCompactCount } from '../utils/storage';
 import { usePullToRefresh } from '../hooks/usePullToRefresh';
 import { Avatar } from './Avatar';
 import { CommentsPanel } from './CommentsPanel';
 import { MediaMenuSheet } from './MediaViewer';
+import { ShareSheet } from './ShareSheet';
 
 interface ReelsViewProps {
   me: PublicProfile;
@@ -58,9 +57,9 @@ export function ReelsView({
 }: ReelsViewProps) {
   const [muted, setMuted] = useState(true);
   const [openCommentsPostId, setOpenCommentsPostId] = useState<string | null>(null);
+  const [shareEntry, setShareEntry] = useState<CloudPost | null>(null);
   const [notice, setNotice] = useState('');
   const [uploading, setUploading] = useState(false);
-  const [confirmDeleteKey, setConfirmDeleteKey] = useState<string | null>(null);
   const [menuEntry, setMenuEntry] = useState<ReelEntry | null>(null);
   const [likedMap, setLikedMap] = useState<Record<string, boolean>>({});
   const containerRef = useRef<HTMLDivElement>(null);
@@ -173,31 +172,8 @@ export function ReelsView({
     }
   };
 
-  const handleShare = async (post: CloudPost, authorName: string) => {
-    try {
-      await navigator.clipboard.writeText(
-        `Watch ${authorName}'s reel on Conect. ${post.text || ''}`
-      );
-      void incrementPostShare(post.id);
-      setNotice('Text copied.');
-    } catch {
-      setNotice('Could not copy.');
-    }
-  };
-
-  const handleDelete = async (entry: ReelEntry) => {
-    if (confirmDeleteKey !== entry.key) {
-      setConfirmDeleteKey(entry.key);
-      setNotice('Tap delete again to remove this reel.');
-      return;
-    }
-    try {
-      await deleteCloudPost(entry.post.id);
-      setConfirmDeleteKey(null);
-      setNotice('');
-    } catch {
-      setNotice('Could not delete reel.');
-    }
+  const openShareForPost = (post: CloudPost) => {
+    setShareEntry(post);
   };
 
   if (!reels.length) {
@@ -262,7 +238,6 @@ export function ReelsView({
           const authorAvatar = author?.avatarUrl || entry.post.authorAvatar;
           const isLiked = Boolean(likedMap[entry.post.id]);
           const isSaved = savedReelIds.has(entry.post.id);
-          const isMine = entry.post.authorId === me.uid;
           const commentsOpen = openCommentsPostId === entry.post.id;
 
           return (
@@ -339,16 +314,23 @@ export function ReelsView({
                 </button>
               </div>
 
-              <div className="absolute right-3 bottom-24 flex flex-col gap-3">
+              <div className="absolute right-2.5 bottom-20 flex flex-col items-center gap-3.5">
                 <button
                   type="button"
                   onClick={() => void handleToggleLike(entry.post.id)}
                   aria-label="Like"
-                  className={`w-11 h-11 rounded-full bg-black/55 flex flex-col items-center justify-center cursor-pointer transition-colors ${
-                    isLiked ? 'text-[#6cc85a]' : 'text-white hover:bg-black/75'
-                  }`}
+                  className="flex flex-col items-center gap-1 cursor-pointer group"
                 >
-                  <ThumbsUp className={`w-5 h-5 ${isLiked ? 'fill-[#6cc85a]/25' : ''}`} />
+                  <span
+                    className={`w-11 h-11 rounded-full bg-black/45 flex items-center justify-center transition-colors ${
+                      isLiked ? 'text-[#6cc85a]' : 'text-white group-hover:bg-black/65'
+                    }`}
+                  >
+                    <ThumbsUp className={`w-6 h-6 drop-shadow ${isLiked ? 'fill-[#6cc85a]/30' : ''}`} />
+                  </span>
+                  <span className="text-[11px] font-semibold text-white tabular-nums drop-shadow leading-none">
+                    {formatCompactCount(entry.post.likesCount)}
+                  </span>
                 </button>
 
                 <button
@@ -357,41 +339,41 @@ export function ReelsView({
                     setOpenCommentsPostId(commentsOpen ? null : entry.post.id)
                   }
                   aria-label="Comment"
-                  className="w-11 h-11 rounded-full bg-black/55 text-white flex items-center justify-center hover:bg-black/75 cursor-pointer"
+                  className="flex flex-col items-center gap-1 cursor-pointer group"
                 >
-                  <MessageCircle className="w-5 h-5" />
+                  <span className="w-11 h-11 rounded-full bg-black/45 text-white flex items-center justify-center group-hover:bg-black/65 transition-colors">
+                    <MessageCircle className="w-6 h-6 drop-shadow" />
+                  </span>
+                  <span className="text-[11px] font-semibold text-white tabular-nums drop-shadow leading-none">
+                    {formatCompactCount(entry.post.commentsCount)}
+                  </span>
                 </button>
 
                 <button
                   type="button"
-                  onClick={() => void handleShare(entry.post, authorName)}
-                  aria-label="Share"
-                  className="w-11 h-11 rounded-full bg-black/55 text-white flex items-center justify-center hover:bg-black/75 cursor-pointer"
+                  onClick={() => openShareForPost(entry.post)}
+                  aria-label="Forward and share"
+                  title="Share"
+                  className="flex flex-col items-center gap-1 cursor-pointer group"
                 >
-                  <Share2 className="w-5 h-5" />
+                  <span className="w-11 h-11 rounded-full bg-black/45 text-white flex items-center justify-center group-hover:bg-black/65 transition-colors">
+                    <Forward className="w-6 h-6 drop-shadow" />
+                  </span>
+                  <span className="text-[11px] font-semibold text-white tabular-nums drop-shadow leading-none">
+                    {formatCompactCount(entry.post.sharesCount)}
+                  </span>
                 </button>
 
                 <button
                   type="button"
                   onClick={() => void toggleBookmark(me.uid, 'reel', entry.post.id, isSaved)}
                   aria-label="Save reel"
-                  className={`w-11 h-11 rounded-full bg-black/55 flex items-center justify-center cursor-pointer transition-colors ${
-                    isSaved ? 'text-[#6cc85a]' : 'text-white hover:bg-black/75'
+                  className={`w-11 h-11 rounded-full bg-black/45 flex items-center justify-center cursor-pointer transition-colors ${
+                    isSaved ? 'text-[#6cc85a]' : 'text-white hover:bg-black/65'
                   }`}
                 >
-                  <Bookmark className={`w-5 h-5 ${isSaved ? 'fill-[#6cc85a]/25' : ''}`} />
+                  <Bookmark className={`w-6 h-6 drop-shadow ${isSaved ? 'fill-[#6cc85a]/30' : ''}`} />
                 </button>
-
-                {isMine && (
-                  <button
-                    type="button"
-                    onClick={() => void handleDelete(entry)}
-                    aria-label="Delete reel"
-                    className="w-11 h-11 rounded-full bg-black/55 text-white flex items-center justify-center hover:bg-[#c62828] cursor-pointer"
-                  >
-                    <Trash2 className="w-5 h-5" />
-                  </button>
-                )}
               </div>
 
               <div className="absolute left-3 right-16 bottom-5 text-white space-y-1.5 drop-shadow">
@@ -432,6 +414,18 @@ export function ReelsView({
         onChange={handleUploadVideo}
       />
 
+      {shareEntry && (
+        <ShareSheet
+          post={shareEntry}
+          authorName={profilesMap[shareEntry.authorId]?.displayName || shareEntry.authorName}
+          authorAvatar={profilesMap[shareEntry.authorId]?.avatarUrl || shareEntry.authorAvatar}
+          me={me}
+          profilesMap={profilesMap}
+          onClose={() => setShareEntry(null)}
+          onSharedFeedback={(msg) => setNotice(msg)}
+        />
+      )}
+
       {menuEntry && (
         <MediaMenuSheet
           isVideo
@@ -441,11 +435,10 @@ export function ReelsView({
             const ok = await downloadRemoteMedia(target.media.url, `conect-reel-${target.post.id}`);
             setNotice(ok ? 'Saved to your device storage.' : 'Could not save file on this device.');
           }}
-          onShareExternal={async () => {
+          onShareExternal={() => {
             const target = menuEntry;
-            const author = profilesMap[target.post.authorId];
             setMenuEntry(null);
-            await handleShare(target.post, author?.displayName || target.post.authorName);
+            openShareForPost(target.post);
           }}
           onReport={async () => {
             const target = menuEntry;

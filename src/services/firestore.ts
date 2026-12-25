@@ -1150,6 +1150,23 @@ export async function sendChatMessage(
   }
 }
 
+export async function sendPostToFriendMessage(
+  myUid: string,
+  peerUid: string,
+  text: string,
+  media?: { url: string; type: 'image' | 'video' } | null
+): Promise<string> {
+  const { id: convId } = makePairId(myUid, peerUid);
+  let exists = false;
+  try {
+    const snap = await getDoc(doc(db, 'conversations', convId));
+    exists = snap.exists();
+  } catch {
+    exists = false;
+  }
+  return sendChatMessage(myUid, peerUid, text, exists, null, media);
+}
+
 export async function deleteChatMessageForMe(
   conversationId: string,
   messageId: string,
